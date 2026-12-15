@@ -8,7 +8,7 @@ mod tree;
 mod util;
 
 use settings::{Profile, Settings};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use tree::Tree;
 use util::*;
 use vaultpack_core as vp;
-use vaultpack_core::presets::{self, BrowserProfile};
+use vaultpack_core::presets::{self, BrowserProfile, Program};
 use vaultpack_core::{Archive, BackupOptions, CompressionLevel, ConflictPolicy, Control, Env, Event, Remap, RestoreOptions, Source, Summary, System, VaultError};
 
 #[derive(PartialEq, Clone, Copy)]
@@ -43,8 +43,20 @@ struct State {
     ctl: Option<Arc<Control>>,
     rx: Option<Receiver<Event>>,
     job: Job,
-    scan_tx: Sender<(PathBuf, vp::ItemInfo)>,
-    scan_rx: Receiver<(PathBuf, vp::ItemInfo)>,
+    // Scan results carry the generation they were started in; a newer generation
+    // (exclude rules changed) makes older results stale.
+    scan_gen: u64,
+    scan_tx: Sender<(u64, PathBuf, vp::ItemInfo)>,
+    scan_rx: Receiver<(u64, PathBuf, vp::ItemInfo)>,
+    rescan_at: Option<Instant>,
+    // Slow preset detection runs off the UI thread and reports back here.
+    bg_tx: Sender<Bg>,
+    bg_rx: Receiver<Bg>,
+    programs: Option<Vec<Program>>,
+    programs_loading: bool,
+    // Persistent tree model, updated row by row instead of being replaced.
+    tree_model: Rc<VecModel<TreeRow>>,
+    selected_node: Option<usize>,
     started: Instant,
     last_t: Instant,
     last_done: u64,
@@ -59,6 +71,32 @@ struct State {
     password_used: Option<String>,
 }
 
+/// Results of background detection work.
+enum Bg {
+    Browsers(Vec<BrowserProfile>),
+    Programs(Vec<Program>),
+    Running(Vec<bool>),
+}
+
+/// Picks the English or Arabic text for strings produced on the Rust side.
+fn l(app: &VaultpackWindow, en: &str, ar: &str) -> String {
+    if app.global::<Theme>().get_rtl() { ar.to_string() } else { en.to_string() }
+}
+
+/// Replaces a model's rows, touching only rows that changed when the length is the same.
+/// Checking a box or searching then updates a few rows instead of rebuilding the list view.
+fn sync_model<T: Clone + PartialEq + 'static>(m: &VecModel<T>, rows: Vec<T>) {
+    if m.row_count() != rows.len() {
+        m.set_vec(rows);
+        return;
+    }
+    for (i, r) in rows.into_iter().enumerate() {
+        if m.row_data(i).as_ref() != Some(&r) {
+            m.set_row_data(i, r);
+        }
+    }
+}
+
 type Shared = Rc<RefCell<State>>;
 
 fn level_of(i: i32) -> CompressionLevel {
@@ -66,18 +104,38 @@ fn level_of(i: i32) -> CompressionLevel {
 }
 
 fn refresh_items(app: &VaultpackWindow, st: &State) {
+    // Each item's share of the total drives its segment in the storage bar.
+    let total: u64 = st.items.iter().filter_map(|it| it.info.as_ref()).map(|i| i.size).sum();
     let rows: Vec<ItemRow> = st
         .items
         .iter()
         .map(|it| {
             let name = it.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| it.path.display().to_string());
-            let (detail, folder) = match &it.info {
-                Some(i) => (format!("{} \u{2022} {} {}", fmt_size(i.size), i.files, if i.files == 1 { "file" } else { "files" }), i.is_dir),
-                None => ("Scanning...".to_string(), it.path.is_dir()),
+            let (size, folder) = match &it.info {
+                Some(i) => (fmt_size(i.size), i.is_dir),
+                None => ("\u{2026}".to_string(), it.path.is_dir()),
             };
-            ItemRow { name: name.into(), detail: detail.into(), folder }
+            let share = match (&it.info, total) {
+                (Some(i), t) if t > 0 => i.size as f32 / t as f32,
+                _ => 0.0,
+            };
+            ItemRow { name: name.into(), path: it.path.display().to_string().into(), size: size.into(), folder, share }
         })
         .collect();
+    // Legend under the storage bar: the first three items, then the rest folded into one row.
+    let mut legend: Vec<LegendRow> = rows.iter().take(3).enumerate().map(|(i, r)| LegendRow { name: r.name.clone(), size: r.size.clone(), tone: i as i32 }).collect();
+    if st.items.len() > 3 {
+        let rest = &st.items[3..];
+        let bytes: u64 = rest.iter().filter_map(|i| i.info.as_ref()).map(|i| i.size).sum();
+        let pending = rest.iter().any(|i| i.info.is_none());
+        let n = rest.len();
+        legend.push(LegendRow {
+            name: l(app, &format!("{} more", n), &format!("{} أخرى", n)).into(),
+            size: if pending { "\u{2026}".to_string() } else { fmt_size(bytes) }.into(),
+            tone: 3,
+        });
+    }
+    app.global::<App>().set_legend(ModelRc::new(VecModel::from(legend)));
     app.global::<App>().set_items(ModelRc::new(VecModel::from(rows)));
 }
 
@@ -87,8 +145,50 @@ fn set_status(app: &VaultpackWindow, kind: i32, text: &str) {
     a.set_status(text.into());
 }
 
-fn current_excludes(app: &VaultpackWindow) -> Vec<String> {
-    split_rules(app.global::<App>().get_excludes().as_str())
+// Exclude rules were removed from the interface, so nothing is skipped silently:
+// every selected file is scanned, counted and backed up.
+fn current_excludes(_app: &VaultpackWindow) -> Vec<String> {
+    Vec::new()
+}
+
+/// "D:" for a path on a lettered drive.
+fn drive_of(p: &str) -> Option<String> {
+    let b = p.trim().as_bytes();
+    (b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic()).then(|| format!("{}:", (b[0] as char).to_ascii_uppercase()))
+}
+
+/// Facts under the Backup status: free space at the destination, whether it shares a drive
+/// with the selection, and how locked files are read. Only what can be checked now.
+fn status_lines(app: &VaultpackWindow, st: &State, bytes: u64) -> Vec<StatusLine> {
+    let a = app.global::<App>();
+    let mut out = Vec::new();
+    let line = |text: String, kind: i32| StatusLine { text: text.into(), kind };
+    let dest = a.get_out_dir().to_string();
+    if let Some(d) = drive_of(&dest) {
+        if let Some(free) = vp::fsmeta::free_space(Path::new(&format!("{}\\", d))) {
+            if bytes > free {
+                out.push(line(l(app, &format!("Only {} free on {}", fmt_size(free), d), &format!("المتاح {} فقط على {}", fmt_size(free), d)), 2));
+            } else {
+                out.push(line(l(app, &format!("{} free on {}", fmt_size(free), d), &format!("{} متاحة على {}", fmt_size(free), d)), 0));
+            }
+        }
+        if !st.items.is_empty() {
+            let same = st.items.iter().any(|i| drive_of(&i.path.to_string_lossy()).as_deref() == Some(d.as_str()));
+            if same {
+                out.push(line(l(app, "Destination is on the same drive as the selection", "الوجهة على نفس قرص الملفات المحددة"), 1));
+            } else {
+                out.push(line(l(app, "Destination is on a different drive", "الوجهة على قرص مختلف"), 0));
+            }
+        }
+    }
+    if !st.items.is_empty() {
+        if st.elevated {
+            out.push(line(l(app, "Locked files are read through shadow copy", "تُقرأ الملفات المقفلة عبر النسخ الظلي"), 0));
+        } else {
+            out.push(line(l(app, "Locked files may be skipped without administrator rights", "قد تُتخطى الملفات المقفلة دون صلاحيات المسؤول"), 3));
+        }
+    }
+    out
 }
 
 fn update_scan_status(app: &VaultpackWindow, st: &State) {
@@ -104,15 +204,59 @@ fn update_scan_status(app: &VaultpackWindow, st: &State) {
         }
     }
     let a = app.global::<App>();
-    if st.items.is_empty() {
-        a.set_scan_info("".into());
-        set_status(app, 0, "Ready");
-    } else if pending > 0 {
-        set_status(app, 1, "Scanning selection...");
+    a.set_total_size(fmt_size(bytes).into());
+    a.set_total_files(l(app, &format!("{} {}", fmt_count(files), if files == 1 { "file" } else { "files" }), &format!("{} ملف", fmt_count(files))).into());
+    let n = st.items.len() as u64;
+    a.set_items_count(l(app, &format!("{} {}", n, if n == 1 { "item" } else { "items" }), &format!("{} عناصر", n)).into());
+    let unreadable: usize = st.items.iter().filter_map(|i| i.info.as_ref()).map(|i| i.unreadable.len()).sum();
+    let wifi_admin = a.get_preset_wifi() && !st.elevated;
+    a.set_need_admin(wifi_admin);
+    a.set_admin_text(l(app, "Saved Wi-Fi keys can only be exported as administrator.", "لا يمكن تصدير مفاتيح Wi-Fi المحفوظة إلا بصلاحيات المسؤول.").into());
+    if pending > 0 {
+        set_status(app, 1, &l(app, "Scanning selection\u{2026}", "جارٍ فحص التحديد\u{2026}"));
+    } else if wifi_admin {
+        set_status(app, 1, &l(app, "Wi-Fi export needs administrator rights", "تصدير Wi-Fi يتطلب صلاحيات المسؤول"));
+    } else if unreadable > 0 {
+        set_status(app, 1, &l(app, &format!("{} items could not be read and will be skipped", fmt_count(unreadable as u64)), &format!("تعذرت قراءة {} عنصر وسيتم تخطيها", unreadable)));
     } else {
-        a.set_scan_info(format!("{} files, {}", files, fmt_size(bytes)).into());
         set_status(app, 0, "Ready");
     }
+    let mut lines = status_lines(app, st, bytes);
+    if lines.is_empty() && pending == 0 && !wifi_admin && unreadable == 0 {
+        lines.push(StatusLine { text: l(app, "Ready", "جاهز").into(), kind: 0 });
+    }
+    a.set_status_lines(ModelRc::new(VecModel::from(lines)));
+}
+
+/// Starts a scan of one item in the current generation.
+fn spawn_scan(s: &State, p: PathBuf, excludes: Vec<String>) {
+    let tx = s.scan_tx.clone();
+    let gen = s.scan_gen;
+    std::thread::spawn(move || {
+        let set = vp::backup::exclude_set(&excludes).unwrap_or_else(|_| vp::backup::exclude_set(&[]).unwrap());
+        let info = vp::scan_item(&p, &set);
+        let _ = tx.send((gen, p, info));
+    });
+}
+
+/// Exclude rules changed: rescan everything so sizes and counts stay honest.
+fn rescan_all(app: &VaultpackWindow, st: &Shared) {
+    let excludes = current_excludes(app);
+    {
+        let mut s = st.borrow_mut();
+        s.scan_gen += 1;
+        s.rescan_at = None;
+        let paths: Vec<PathBuf> = s.items.iter().map(|i| i.path.clone()).collect();
+        for it in s.items.iter_mut() {
+            it.info = None;
+        }
+        for p in paths {
+            spawn_scan(&s, p, excludes.clone());
+        }
+    }
+    let s = st.borrow();
+    refresh_items(app, &s);
+    update_scan_status(app, &s);
 }
 
 fn add_paths(app: &VaultpackWindow, st: &Shared, paths: Vec<PathBuf>) {
@@ -124,13 +268,7 @@ fn add_paths(app: &VaultpackWindow, st: &Shared, paths: Vec<PathBuf>) {
                 continue;
             }
             s.items.push(ItemState { path: p.clone(), info: None });
-            let tx = s.scan_tx.clone();
-            let ex = excludes.clone();
-            std::thread::spawn(move || {
-                let set = vp::backup::exclude_set(&ex).unwrap_or_else(|_| vp::backup::exclude_set(&[]).unwrap());
-                let info = vp::scan_item(&p, &set);
-                let _ = tx.send((p, info));
-            });
+            spawn_scan(&s, p, excludes.clone());
         }
     }
     let s = st.borrow();
@@ -146,18 +284,34 @@ fn browser_rows(app: &VaultpackWindow, st: &State) {
         .map(|(b, &c)| BrowserRow { label: format!("{} \u{2014} {}", b.browser, b.name).into(), size: fmt_size(b.size).into(), checked: c, running: b.running })
         .collect();
     let a = app.global::<App>();
-    a.set_browser_running(st.browsers.iter().any(|b| b.running));
+    a.set_browser_running(st.browsers.iter().zip(st.browser_sel.iter()).any(|(b, &c)| c && b.running));
     a.set_browser_rows(ModelRc::new(VecModel::from(rows)));
+    let mut names: Vec<&str> = Vec::new();
+    for b in &st.browsers {
+        if !names.contains(&b.browser.as_str()) {
+            names.push(&b.browser);
+        }
+    }
+    let n = st.browsers.len();
+    a.set_browsers_info(if n == 0 { l(app, "No supported browser profiles were found", "لم يتم العثور على ملفات متصفحات مدعومة") } else { l(app, &format!("{} {} found: {}", n, if n == 1 { "profile" } else { "profiles" }, names.join(", ")), &format!("{} ملفات تعريف: {}", n, names.join("، "))) }.into());
+}
+
+fn programs_info(app: &VaultpackWindow, list: &[Program]) {
+    let winget = list.iter().filter(|p| p.winget_id.is_some()).count();
+    app.global::<App>().set_programs_info(l(app, &format!("{} found, {} reinstall through winget", fmt_count(list.len() as u64), fmt_count(winget as u64)), &format!("{} برنامجًا، يمكن إعادة تثبيت {} عبر winget", list.len(), winget)).into());
 }
 
 fn remap_of(app: &VaultpackWindow) -> Remap {
     let a = app.global::<App>();
     let root = a.get_restore_root().to_string();
-    Remap { drives: parse_drive_map(a.get_drive_map().as_str()), root: if root.trim().is_empty() { None } else { Some(PathBuf::from(root.trim())) } }
+    let (from, to) = (a.get_drive_from().to_string(), a.get_drive_to().to_string());
+    let map = if from.trim().is_empty() || to.trim().is_empty() { String::new() } else { format!("{}={}", from.trim(), to.trim()) };
+    Remap { drives: parse_drive_map(&map), root: if root.trim().is_empty() { None } else { Some(PathBuf::from(root.trim())) } }
 }
 
 fn refresh_tree(app: &VaultpackWindow, st: &Shared) {
-    let mut s = st.borrow_mut();
+    let mut guard = st.borrow_mut();
+    let s = &mut *guard;
     let archive = match &s.archive {
         Some(a) => a.clone(),
         None => return,
@@ -172,26 +326,51 @@ fn refresh_tree(app: &VaultpackWindow, st: &Shared) {
         })
         .collect();
     let (count, size) = tree.selected_stats(&archive);
+    sync_model(&s.tree_model, slint_rows);
     let a = app.global::<App>();
-    a.set_tree_rows(ModelRc::new(VecModel::from(slint_rows)));
-    a.set_restore_footer(format!("{}: {} {} \u{2022} {}", "Selected", count, "files", fmt_size(size)).into());
+    let any = tree.selected.iter().any(|&v| v);
+    a.set_restore_empty(!any);
+    a.set_restore_size(if count > 0 { fmt_size(size) } else { String::new() }.into());
+}
+
+/// Shows where the selected tree row will be written with the current remap.
+fn resolve_selected(app: &VaultpackWindow, st: &State) {
+    let a = app.global::<App>();
+    let (Some(arc), Some(t), Some(n)) = (&st.archive, &st.tree, st.selected_node) else {
+        a.set_resolved_path("".into());
+        return;
+    };
+    let remap = remap_of(app);
+    let node = &t.nodes[n];
+    let idx = node.entry.or_else(|| t.order.get(node.start).copied());
+    if let Some(e) = idx.and_then(|k| arc.manifest.entries.get(k)) {
+        let text = if e.virtual_entry {
+            e.path.clone()
+        } else {
+            vp::target_path(e, &st.env, &remap).display().to_string()
+        };
+        a.set_resolved_path(text.into());
+    }
 }
 
 fn check_admin_needs(app: &VaultpackWindow, st: &State) {
     let a = app.global::<App>();
-    let Some(archive) = &st.archive else { return };
+    let Some(archive) = &st.archive else {
+        a.set_restore_need_admin(false);
+        return;
+    };
     if st.elevated {
-        a.set_need_admin(false);
+        a.set_restore_need_admin(false);
         return;
     }
     let remap = remap_of(app);
     let wifi = archive.manifest.entries.iter().any(|e| e.group.as_deref().map_or(false, |g| g.starts_with("wifi/")));
     let protected = remap.root.is_none() && archive.manifest.entries.iter().any(|e| !e.virtual_entry && vp::paths::is_protected(&st.env, &vp::target_path(e, &st.env, &remap).to_string_lossy()));
     if wifi || protected {
-        a.set_need_admin(true);
-        a.set_status(if wifi { "Wi-Fi profiles and protected locations need administrator rights.".into() } else { "Some targets are in protected locations and need administrator rights.".into() });
+        a.set_restore_need_admin(true);
+        a.set_restore_admin_text(if wifi { l(app, "Wi-Fi profiles and protected locations need administrator rights.", "ملفات Wi-Fi والمواقع المحمية تتطلب صلاحيات المسؤول.") } else { l(app, "Some targets are in protected locations and need administrator rights.", "بعض الوجهات في مواقع محمية وتتطلب صلاحيات المسؤول.") }.into());
     } else {
-        a.set_need_admin(false);
+        a.set_restore_need_admin(false);
     }
 }
 
@@ -202,8 +381,7 @@ fn load_archive(app: &VaultpackWindow, st: &Shared, path: &Path, password: Optio
         Err(e) => {
             a.set_archive_open(false);
             a.set_needs_password(false);
-            set_status(app, 2, &e.to_string());
-            show_summary(app, "Cannot open archive", &e.to_string(), false);
+            show_summary(app, &l(app, "Cannot open archive", "تعذر فتح الأرشيف"), &e.to_string(), false);
             return;
         }
         Ok(enc) => {
@@ -211,8 +389,9 @@ fn load_archive(app: &VaultpackWindow, st: &Shared, path: &Path, password: Optio
                 st.borrow_mut().archive_path = Some(path.to_path_buf());
                 a.set_needs_password(true);
                 a.set_archive_open(false);
+                a.set_archive_name(path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default().into());
                 a.set_archive_password("".into());
-                a.set_status("".into());
+                a.set_unlock_error("".into());
                 return;
             }
         }
@@ -225,23 +404,31 @@ fn load_archive(app: &VaultpackWindow, st: &Shared, path: &Path, password: Optio
                 s.archive = Some(Arc::new(arc));
                 s.archive_path = Some(path.to_path_buf());
                 s.password_used = password.map(|p| p.to_string());
+                s.selected_node = None;
+                // A different archive: start from a fresh list.
+                s.tree_model.set_vec(Vec::new());
             }
             a.set_needs_password(false);
+            a.set_unlock_error("".into());
+            a.set_archive_password("".into());
             a.set_archive_open(true);
             a.set_archive_name(path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default().into());
             a.set_search("".into());
+            let total: u64 = st.borrow().archive.as_ref().map_or(0, |a| a.manifest.entries.iter().filter(|e| e.kind == vp::EntryKind::File).map(|e| e.size).sum());
+            a.set_archive_size(fmt_size(total).into());
             a.set_resolved_path("".into());
             refresh_tree(app, st);
             check_admin_needs(app, &st.borrow());
         }
         Err(VaultError::WrongPassword) => {
             a.set_needs_password(true);
-            a.set_status("Wrong password".into());
+            a.set_archive_password("".into());
+            a.set_unlock_error(l(app, "Wrong password. Try again.", "كلمة المرور غير صحيحة. حاول مرة أخرى.").into());
         }
         Err(e) => {
             a.set_needs_password(false);
             a.set_archive_open(false);
-            show_summary(app, "Cannot open archive", &e.to_string(), false);
+            show_summary(app, &l(app, "Cannot open archive", "تعذر فتح الأرشيف"), &e.to_string(), false);
         }
     }
 }
@@ -255,9 +442,14 @@ fn show_summary(app: &VaultpackWindow, title: &str, text: &str, manual: bool) {
     a.set_summary_open(true);
 }
 
-fn start_job_ui(app: &VaultpackWindow, title: &str) {
+fn start_job_ui(app: &VaultpackWindow, backup: bool, target: &str) {
     let a = app.global::<App>();
-    a.set_job_title(title.into());
+    a.set_job_title(if backup { l(app, "Backing up", "جارٍ النسخ") } else { l(app, "Restoring", "جارٍ الاستعادة") }.into());
+    a.set_job_is_backup(backup);
+    a.set_job_phase(0);
+    a.set_job_target(target.into());
+    a.set_current_size("".into());
+    a.set_files_done("".into());
     a.set_job_status("".into());
     a.set_overall(0.0);
     a.set_file_progress(0.0);
@@ -269,7 +461,7 @@ fn start_job_ui(app: &VaultpackWindow, title: &str) {
     a.set_busy(true);
 }
 
-fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi: bool, want_programs: bool, sys: &dyn System, tx: &Sender<Event>) -> Result<Vec<Source>, VaultError> {
+fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi: bool, programs: Option<Option<Vec<Program>>>, sys: &dyn System, tx: &Sender<Event>) -> Result<Vec<Source>, VaultError> {
     let mut sources: Vec<Source> = items.into_iter().map(|p| Source::Path { path: p, group: None }).collect();
     for b in browsers {
         let group = b.group();
@@ -285,9 +477,16 @@ fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi:
             sources.push(Source::Virtual { name: format!("{}.xml", safe), data: w.xml, group: format!("wifi/{}", safe) });
         }
     }
-    if want_programs {
-        let _ = tx.send(Event::Status("Reading installed programs".into()));
-        for p in presets::list_programs(sys) {
+    if let Some(cached) = programs {
+        // Reuse the list detected when the preset was switched on; read it now only if missing.
+        let list = match cached {
+            Some(l) => l,
+            None => {
+                let _ = tx.send(Event::Status("Reading installed programs".into()));
+                presets::list_programs(sys)
+            }
+        };
+        for p in list {
             let safe: String = p.name.chars().map(|c| if c == '/' || c == '\\' || c == ':' { '_' } else { c }).collect();
             sources.push(Source::Virtual { name: format!("{}.json", safe), data: serde_json::to_vec(&p)?, group: format!("programs/{}", safe) });
         }
@@ -299,28 +498,28 @@ fn start_backup(app: &VaultpackWindow, st: &Shared) {
     let a = app.global::<App>();
     let (want_browsers, want_wifi, want_programs) = (a.get_preset_browsers(), a.get_preset_wifi(), a.get_preset_programs());
     let password = a.get_password().to_string();
-    let (items, browsers, sys, env, elevated, out_dir) = {
+    let (items, browsers, sys, env, elevated, out_dir, programs) = {
         let s = st.borrow();
         let items: Vec<PathBuf> = s.items.iter().map(|i| i.path.clone()).collect();
         let browsers: Vec<BrowserProfile> = if want_browsers { s.browsers.iter().zip(s.browser_sel.iter()).filter(|(_, &c)| c).map(|(b, _)| b.clone()).collect() } else { Vec::new() };
-        (items, browsers, s.sys.clone(), s.env.clone(), s.elevated, s.settings.out_dir.clone())
+        let programs = if want_programs { Some(s.programs.clone()) } else { None };
+        (items, browsers, s.sys.clone(), s.env.clone(), s.elevated, a.get_out_dir().to_string(), programs)
     };
+    if want_browsers && a.get_browsers_loading() {
+        set_status(app, 1, &l(app, "Still looking for browser profiles\u{2026}", "ما زال البحث عن ملفات المتصفحات جاريًا\u{2026}"));
+        return;
+    }
     if items.is_empty() && browsers.is_empty() && !want_wifi && !want_programs {
-        set_status(app, 1, "Add files, folders or a preset first");
+        set_status(app, 1, &l(app, "Add files, folders or a preset first", "أضف ملفات أو مجلدات أو إعدادًا مسبقًا أولًا"));
         return;
     }
     if want_wifi && !elevated {
-        a.set_need_admin(true);
-        set_status(app, 1, "Exporting Wi-Fi keys needs administrator rights.");
-        a.set_need_admin(true);
+        update_scan_status(app, &st.borrow());
         return;
     }
-    if browsers.iter().any(|b| b.running) {
-        set_status(app, 1, "A selected browser is running - locked files may be skipped");
-    }
     let mut dialog = rfd::FileDialog::new().add_filter("Vaultpack archive", &["vpk"]).set_file_name(format!("Vaultpack-{}.vpk", date_stamp(vp::format::now_secs())));
-    if !out_dir.is_empty() {
-        dialog = dialog.set_directory(&out_dir);
+    if !out_dir.trim().is_empty() && Path::new(out_dir.trim()).is_dir() {
+        dialog = dialog.set_directory(out_dir.trim());
     }
     let Some(mut dest) = dialog.save_file() else { return };
     if dest.extension().is_none() {
@@ -340,11 +539,14 @@ fn start_backup(app: &VaultpackWindow, st: &Shared) {
         s.last_done = 0;
         s.speed = 0.0;
     }
-    start_job_ui(app, "Backing up");
+    start_job_ui(app, true, &dest.display().to_string());
+    if browsers.iter().any(|b| b.running) {
+        app.global::<App>().set_job_status(l(app, "A selected browser is running, locked files may be skipped", "متصفح محدد قيد التشغيل، قد تُتخطى الملفات المقفلة").into());
+    }
     let pw = if password.is_empty() { None } else { Some(password) };
     std::thread::spawn(move || {
         let result = (|| {
-            let sources = gather_sources(items, browsers, want_wifi, want_programs, sys.as_ref(), &tx)?;
+            let sources = gather_sources(items, browsers, want_wifi, programs, sys.as_ref(), &tx)?;
             let opts = BackupOptions { sources, destination: dest, level, password: pw, excludes, use_vss: elevated, verify: true, env, system: sys };
             vp::run_backup(&opts, &ctl, &tx)
         })();
@@ -364,10 +566,10 @@ fn start_restore(app: &VaultpackWindow, st: &Shared) {
         (arc, tree.selected_set(), s.sys.clone(), s.env.clone(), s.elevated)
     };
     if selected.is_empty() {
-        a.set_resolved_path("Nothing selected".into());
         return;
     }
     let _ = elevated;
+    let archive_name = a.get_archive_name().to_string();
     let opts = RestoreOptions { selected: Some(selected), policy: ConflictPolicy::from_index(a.get_policy()), remap: remap_of(app), env, system: sys, scratch: std::env::temp_dir().join(format!("vaultpack-wifi-{}", std::process::id())) };
     let (tx, rx) = channel();
     let ctl = Control::new();
@@ -381,7 +583,7 @@ fn start_restore(app: &VaultpackWindow, st: &Shared) {
         s.last_done = 0;
         s.speed = 0.0;
     }
-    start_job_ui(app, "Restoring");
+    start_job_ui(app, false, &archive_name);
     std::thread::spawn(move || {
         let _ = match vp::run_restore(&archive, &opts, &ctl, &tx) {
             Ok(s) => tx.send(Event::Done(s)),
@@ -414,21 +616,60 @@ fn pump(app: &VaultpackWindow, st: &Shared) {
         }
     }
     let mut scans = Vec::new();
+    let mut bgs = Vec::new();
+    let rescan_due;
     {
         let s = st.borrow();
         while let Ok(x) = s.scan_rx.try_recv() {
             scans.push(x);
         }
+        while let Ok(x) = s.bg_rx.try_recv() {
+            bgs.push(x);
+        }
+        rescan_due = s.rescan_at.map_or(false, |t| Instant::now() >= t);
+    }
+    if rescan_due {
+        rescan_all(app, st);
     }
     if !scans.is_empty() {
         let mut s = st.borrow_mut();
-        for (p, info) in scans {
+        let gen = s.scan_gen;
+        let mut changed = false;
+        for (g, p, info) in scans {
+            if g != gen {
+                continue;
+            }
             if let Some(it) = s.items.iter_mut().find(|i| i.path == p) {
                 it.info = Some(info);
+                changed = true;
             }
         }
-        refresh_items(app, &s);
-        update_scan_status(app, &s);
+        if changed {
+            refresh_items(app, &s);
+            update_scan_status(app, &s);
+        }
+    }
+    for bg in bgs {
+        let mut s = st.borrow_mut();
+        match bg {
+            Bg::Browsers(found) => {
+                s.browser_sel = vec![true; found.len()];
+                s.browsers = found;
+                app.global::<App>().set_browsers_loading(false);
+                browser_rows(app, &s);
+            }
+            Bg::Programs(list) => {
+                programs_info(app, &list);
+                s.programs = Some(list);
+                s.programs_loading = false;
+            }
+            Bg::Running(flags) => {
+                for (b, r) in s.browsers.iter_mut().zip(flags) {
+                    b.running = r;
+                }
+                browser_rows(app, &s);
+            }
+        }
     }
     let mut events = Vec::new();
     {
@@ -439,39 +680,65 @@ fn pump(app: &VaultpackWindow, st: &Shared) {
             }
         }
     }
+    if events.is_empty() {
+        return;
+    }
     let a = app.global::<App>();
+    // Progress events arrive far faster than the screen refreshes; keep only the latest of each
+    // kind per tick and update the UI once.
+    let mut last_file: Option<(String, u64, u64)> = None;
+    let mut last_bytes: Option<(u64, u64, u64, u64)> = None;
+    let mut end: Option<Result<Summary, String>> = None;
     for ev in events {
         match ev {
-            Event::Status(t) => a.set_job_status(t.into()),
+            Event::Status(t) => {
+                if t == "Verifying" {
+                    a.set_job_phase(2);
+                }
+                a.set_job_status(t.into());
+            }
             Event::Scan { files, bytes } => {
+                a.set_job_phase(1);
                 st.borrow_mut().total_files = files;
-                a.set_job_status(format!("{} files, {}", files, fmt_size(bytes)).into());
+                a.set_job_status(l(app, &format!("{} files, {}", fmt_count(files), fmt_size(bytes)), &format!("{} ملف، {}", fmt_count(files), fmt_size(bytes))).into());
             }
             Event::Warning(w) => a.set_job_status(w.into()),
-            Event::File { name, index, total } => {
-                a.set_current_file(name.into());
-                a.set_counters(format!("{} / {}", index, total).into());
-                a.set_job_status("".into());
-            }
+            Event::File { name, index, total } => last_file = Some((name, index, total)),
             Event::Bytes { done, total, file_done, file_total } => {
-                let mut s = st.borrow_mut();
-                let now = Instant::now();
-                let dt = now.duration_since(s.last_t).as_secs_f64();
-                if dt >= 0.4 {
-                    let inst = done.saturating_sub(s.last_done) as f64 / dt;
-                    s.speed = if s.speed == 0.0 { inst } else { s.speed * 0.7 + inst * 0.3 };
-                    s.last_t = now;
-                    s.last_done = done;
+                if a.get_job_phase() == 0 {
+                    a.set_job_phase(1);
                 }
-                let eta = if s.speed > 1.0 { total.saturating_sub(done) as f64 / s.speed } else { f64::INFINITY };
-                a.set_overall(if total == 0 { 0.0 } else { (done as f64 / total as f64) as f32 });
-                a.set_file_progress(if file_total == 0 { 0.0 } else { (file_done as f64 / file_total as f64) as f32 });
-                a.set_speed(format!("{}/s", fmt_size(s.speed as u64)).into());
-                a.set_eta(fmt_eta(eta).into());
+                last_bytes = Some((done, total, file_done, file_total));
             }
-            Event::Done(sum) => finish(app, st, Ok(sum)),
-            Event::Failed(msg) => finish(app, st, Err(msg)),
+            Event::Done(sum) => end = Some(Ok(sum)),
+            Event::Failed(msg) => end = Some(Err(msg)),
         }
+    }
+    let of = l(app, "of", "من");
+    if let Some((name, index, total)) = last_file {
+        a.set_current_file(name.into());
+        a.set_files_done(format!("{} {} {}", fmt_count(index), of, fmt_count(total)).into());
+    }
+    if let Some((done, total, file_done, file_total)) = last_bytes {
+        let mut s = st.borrow_mut();
+        let now = Instant::now();
+        let dt = now.duration_since(s.last_t).as_secs_f64();
+        if dt >= 0.4 {
+            let inst = done.saturating_sub(s.last_done) as f64 / dt;
+            s.speed = if s.speed == 0.0 { inst } else { s.speed * 0.7 + inst * 0.3 };
+            s.last_t = now;
+            s.last_done = done;
+        }
+        let eta = if s.speed > 1.0 { total.saturating_sub(done) as f64 / s.speed } else { f64::INFINITY };
+        a.set_overall(if total == 0 { 0.0 } else { (done as f64 / total as f64) as f32 });
+        a.set_file_progress(if file_total == 0 { 0.0 } else { (file_done as f64 / file_total as f64) as f32 });
+        a.set_current_size(if file_total > 0 { fmt_size(file_total) } else { String::new() }.into());
+        a.set_counters(format!("{} {} {}", fmt_size(done), of, fmt_size(total)).into());
+        a.set_speed(format!("{}/s", fmt_size(s.speed as u64)).into());
+        a.set_eta(fmt_eta(eta).into());
+    }
+    if let Some(r) = end {
+        finish(app, st, r);
     }
 }
 
@@ -486,9 +753,12 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
     };
     match result {
         Ok(sum) => {
-            let title = match job {
-                Job::Backup => "Backup complete",
-                _ => "Restore complete",
+            let issues = !sum.skipped.is_empty() || !sum.failed.is_empty() || !sum.warnings.is_empty();
+            let title = match (job, issues) {
+                (Job::Backup, false) => l(app, "Backup finished", "اكتمل النسخ"),
+                (Job::Backup, true) => l(app, "Backup finished with warnings", "اكتمل النسخ مع تحذيرات"),
+                (_, false) => l(app, "Restore finished", "اكتملت الاستعادة"),
+                (_, true) => l(app, "Restore finished with warnings", "اكتملت الاستعادة مع تحذيرات"),
             };
             let mut text = String::new();
             if let Some(o) = &sum.output {
@@ -514,19 +784,57 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
                 s.last_log = sum.log();
                 s.manual = sum.manual_programs.clone();
             }
-            show_summary(app, title, &text, manual);
+            show_summary(app, &title, &text, manual);
         }
         Err(msg) => {
             let cancelled = msg.contains("cancelled");
-            show_summary(app, if cancelled { "Cancelled" } else { "Failed" }, &msg, false);
+            let title = match (cancelled, job) {
+                (true, Job::Backup) => l(app, "Backup cancelled", "أُلغي النسخ"),
+                (true, _) => l(app, "Restore cancelled", "أُلغيت الاستعادة"),
+                (false, Job::Backup) => l(app, "Backup failed", "فشل النسخ"),
+                (false, _) => l(app, "Restore failed", "فشلت الاستعادة"),
+            };
+            show_summary(app, &title, &msg, false);
             st.borrow_mut().last_log = msg;
         }
     }
 }
 
+/// Finds browser profiles off the UI thread: it walks every profile folder to size it.
+fn detect_browsers_bg(app: &VaultpackWindow, st: &Shared) {
+    let a = app.global::<App>();
+    if a.get_browsers_loading() {
+        return;
+    }
+    a.set_browsers_loading(true);
+    a.set_browsers_info(l(app, "Looking for browser profiles\u{2026}", "جارٍ البحث عن ملفات المتصفحات\u{2026}").into());
+    let s = st.borrow();
+    let (env, sys, tx) = (s.env.clone(), s.sys.clone(), s.bg_tx.clone());
+    std::thread::spawn(move || {
+        let _ = tx.send(Bg::Browsers(presets::detect_browsers(&env, sys.as_ref())));
+    });
+}
+
+/// Reads the installed-program list off the UI thread (registry and winget can take seconds).
+fn detect_programs_bg(app: &VaultpackWindow, st: &Shared) {
+    let mut s = st.borrow_mut();
+    if s.programs_loading || s.programs.is_some() {
+        if let Some(list) = &s.programs {
+            programs_info(app, list);
+        }
+        return;
+    }
+    s.programs_loading = true;
+    app.global::<App>().set_programs_info(l(app, "Looking for installed programs\u{2026}", "جارٍ البحث عن البرامج المثبتة\u{2026}").into());
+    let (sys, tx) = (s.sys.clone(), s.bg_tx.clone());
+    std::thread::spawn(move || {
+        let _ = tx.send(Bg::Programs(presets::list_programs(sys.as_ref())));
+    });
+}
+
 fn profile_from_ui(app: &VaultpackWindow, st: &State) -> Profile {
     let a = app.global::<App>();
-    Profile { items: st.items.iter().map(|i| i.path.to_string_lossy().to_string()).collect(), excludes: a.get_excludes().to_string(), browsers: a.get_preset_browsers(), wifi: a.get_preset_wifi(), programs: a.get_preset_programs(), level: a.get_level() }
+    Profile { items: st.items.iter().map(|i| i.path.to_string_lossy().to_string()).collect(), excludes: String::new(), browsers: a.get_preset_browsers(), wifi: a.get_preset_wifi(), programs: a.get_preset_programs(), level: a.get_level() }
 }
 
 fn apply_profile(app: &VaultpackWindow, st: &Shared, p: Profile) {
@@ -535,12 +843,18 @@ fn apply_profile(app: &VaultpackWindow, st: &Shared, p: Profile) {
         s.items.clear();
     }
     let a = app.global::<App>();
-    a.set_excludes(p.excludes.into());
     a.set_preset_browsers(p.browsers);
     a.set_preset_wifi(p.wifi);
     a.set_preset_programs(p.programs);
     a.set_level(p.level);
     add_paths(app, st, p.items.into_iter().map(PathBuf::from).collect());
+    // Presets switched on by a profile need the same detection as switching them on by hand.
+    if p.browsers {
+        detect_browsers_bg(app, st);
+    }
+    if p.programs {
+        detect_programs_bg(app, st);
+    }
 }
 
 fn apply_settings(app: &VaultpackWindow, s: &Settings) {
@@ -550,7 +864,6 @@ fn apply_settings(app: &VaultpackWindow, s: &Settings) {
     tr_table::apply_tr(&app.global::<Tr>(), ar);
     a.set_out_dir(s.out_dir.clone().into());
     a.set_default_level(s.level);
-    a.set_default_excludes(s.excludes.clone().into());
     a.set_theme_index(s.theme);
     a.set_language_index(s.language);
     a.set_default_policy(s.policy);
@@ -645,7 +958,7 @@ mod winapi {
             }
             RevokeDragDrop(hwnd);
             if ORIGINAL.load(Ordering::SeqCst) == 0 {
-                let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, proc as usize as isize);
+                let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, proc as *const () as usize as isize);
                 ORIGINAL.store(prev, Ordering::SeqCst);
             }
             DragAcceptFiles(hwnd, 1);
@@ -656,6 +969,18 @@ mod winapi {
         DROPPED.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
     }
 
+    #[link(name = "user32")]
+    extern "system" {
+        fn SystemParametersInfoW(action: u32, param: u32, pv: *mut c_void, win_ini: u32) -> i32;
+    }
+
+    /// Windows "Animation effects" switch (SPI_GETCLIENTAREAANIMATION).
+    pub fn animations_enabled() -> bool {
+        let mut on: i32 = 1;
+        let ok = unsafe { SystemParametersInfoW(0x1042, 0, &mut on as *mut i32 as *mut c_void, 0) };
+        ok == 0 || on != 0
+    }
+
     pub fn round_corners(hwnd: isize) -> bool {
         let pref: u32 = 2;
         unsafe { DwmSetWindowAttribute(hwnd, 33, &pref as *const u32 as *const c_void, 4) == 0 }
@@ -663,6 +988,17 @@ mod winapi {
 }
 
 #[cfg(windows)]
+fn animations_enabled() -> bool {
+    #[cfg(windows)]
+    {
+        winapi::animations_enabled()
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
 fn hwnd_of(app: &VaultpackWindow) -> Option<isize> {
     use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use slint::winit_030::WinitWindowAccessor;
@@ -677,12 +1013,16 @@ fn hwnd_of(app: &VaultpackWindow) -> Option<isize> {
 
 fn main() -> Result<(), slint::PlatformError> {
     use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
+    let renderer = std::env::var("VAULTPACK_RENDERER").unwrap_or_else(|_| "skia".into());
+    let _ = slint::BackendSelector::new().backend_name("winit".into()).renderer_name(renderer).select();
     let app = VaultpackWindow::new()?;
     let sys: Arc<dyn System> = Arc::new(vp::RealSystem);
     let env = Env::from_system();
     let elevated = sys.is_elevated();
     let settings = settings::load();
     let (scan_tx, scan_rx) = channel();
+    let (bg_tx, bg_rx) = channel();
+    let tree_model: Rc<VecModel<TreeRow>> = Rc::new(VecModel::default());
     let st: Shared = Rc::new(RefCell::new(State {
         items: Vec::new(),
         browsers: Vec::new(),
@@ -693,8 +1033,16 @@ fn main() -> Result<(), slint::PlatformError> {
         ctl: None,
         rx: None,
         job: Job::None,
+        scan_gen: 0,
         scan_tx,
         scan_rx,
+        rescan_at: None,
+        bg_tx,
+        bg_rx,
+        programs: None,
+        programs_loading: false,
+        tree_model: tree_model.clone(),
+        selected_node: None,
         started: Instant::now(),
         last_t: Instant::now(),
         last_done: 0,
@@ -709,12 +1057,15 @@ fn main() -> Result<(), slint::PlatformError> {
         password_used: None,
     }));
     apply_settings(&app, &settings);
+    app.global::<App>().set_elevated(elevated);
+    app.global::<Theme>().set_motion(if animations_enabled() { 1.0 } else { 0.0 });
     {
         let a = app.global::<App>();
         a.set_level(settings.level);
-        a.set_excludes(settings.excludes.clone().into());
         a.set_policy(settings.policy);
+        a.set_tree_rows(ModelRc::from(tree_model.clone()));
     }
+    update_scan_status(&app, &st.borrow());
 
     let w = app.as_weak();
     app.global::<App>().on_minimize({
@@ -829,28 +1180,11 @@ fn main() -> Result<(), slint::PlatformError> {
         move |kind, on| {
             let Some(a) = w.upgrade() else { return };
             match kind {
-                0 if on => {
-                    let found = {
-                        let s = st.borrow();
-                        presets::detect_browsers(&s.env, s.sys.as_ref())
-                    };
-                    let mut s = st.borrow_mut();
-                    s.browser_sel = vec![true; found.len()];
-                    s.browsers = found;
-                    browser_rows(&a, &s);
-                }
-                1 => {
-                    let s = st.borrow();
-                    if on && !s.elevated {
-                        a.global::<App>().set_need_admin(true);
-                        set_status(&a, 1, "Exporting Wi-Fi keys needs administrator rights.");
-                    } else if !on {
-                        a.global::<App>().set_need_admin(false);
-                        set_status(&a, 0, "Ready");
-                    }
-                }
+                0 if on => detect_browsers_bg(&a, &st),
+                2 if on => detect_programs_bg(&a, &st),
                 _ => {}
             }
+            update_scan_status(&a, &st.borrow());
         }
     });
     app.global::<App>().on_browser_toggled({
@@ -866,22 +1200,22 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     app.global::<App>().on_close_browsers({
-        let (w, st) = (w.clone(), st.clone());
+        let st = st.clone();
         move || {
-            if let Some(a) = w.upgrade() {
-                let mut s = st.borrow_mut();
-                let sys = s.sys.clone();
-                let mut images: Vec<String> = s.browsers.iter().filter(|b| b.running).map(|b| b.image.clone()).collect();
-                images.sort();
-                images.dedup();
+            // taskkill / tasklist are child processes; keep them off the UI thread.
+            let s = st.borrow();
+            let sys = s.sys.clone();
+            let tx = s.bg_tx.clone();
+            let mut images: Vec<String> = s.browsers.iter().filter(|b| b.running).map(|b| b.image.clone()).collect();
+            images.sort();
+            images.dedup();
+            let all: Vec<String> = s.browsers.iter().map(|b| b.image.clone()).collect();
+            std::thread::spawn(move || {
                 for i in images {
                     sys.kill_process(&i);
                 }
-                for b in s.browsers.iter_mut() {
-                    b.running = sys.process_running(&b.image);
-                }
-                browser_rows(&a, &s);
-            }
+                let _ = tx.send(Bg::Running(all.iter().map(|i| sys.process_running(i)).collect()));
+            });
         }
     });
     app.global::<App>().on_relaunch_admin({
@@ -900,24 +1234,6 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
     });
-    app.global::<App>().on_add_exclude_preset({
-        let w = w.clone();
-        move |i| {
-            if let Some(a) = w.upgrade() {
-                let presets = vp::exclude_presets();
-                if let Some((_, rules)) = presets.get(i as usize) {
-                    let mut cur = split_rules(a.global::<App>().get_excludes().as_str());
-                    for r in rules {
-                        if !cur.iter().any(|c| c == r) {
-                            cur.push(r.to_string());
-                        }
-                    }
-                    a.global::<App>().set_excludes(cur.join(", ").into());
-                }
-            }
-        }
-    });
-
     app.global::<App>().on_open_archive({
         let (w, st) = (w.clone(), st.clone());
         move || {
@@ -938,19 +1254,19 @@ fn main() -> Result<(), slint::PlatformError> {
                     s.tree = None;
                     s.archive_path = None;
                     s.password_used = None;
+                    s.selected_node = None;
+                    s.tree_model.set_vec(Vec::new());
                 }
                 let g = a.global::<App>();
                 g.set_archive_open(false);
                 g.set_needs_password(false);
+                g.set_archive_size("".into());
                 g.set_archive_password("".into());
+                g.set_unlock_error("".into());
                 g.set_search("".into());
-                g.set_tree_rows(ModelRc::new(VecModel::from(Vec::<TreeRow>::new())));
-                g.set_restore_footer("".into());
+                g.set_restore_size("".into());
                 g.set_resolved_path("".into());
-                if !g.get_preset_wifi() {
-                    g.set_need_admin(false);
-                }
-                set_status(&a, 0, "Ready");
+                g.set_restore_need_admin(false);
             }
         }
     });
@@ -970,10 +1286,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let (w, st) = (w.clone(), st.clone());
         move |q| {
             if let Some(a) = w.upgrade() {
-                if let Some(t) = st.borrow_mut().tree.as_mut() {
-                    t.set_query(q.as_str());
+                let changed = st.borrow_mut().tree.as_mut().map_or(false, |t| t.set_query(q.as_str()));
+                if changed {
+                    refresh_tree(&a, &st);
                 }
-                refresh_tree(&a, &st);
             }
         }
     });
@@ -1013,15 +1329,21 @@ fn main() -> Result<(), slint::PlatformError> {
         let (w, st) = (w.clone(), st.clone());
         move |i| {
             let Some(a) = w.upgrade() else { return };
-            let remap = remap_of(&a);
-            let s = st.borrow();
-            let (Some(arc), Some(t)) = (&s.archive, &s.tree) else { return };
-            let Some(&n) = t.visible.get(i as usize) else { return };
-            let node = &t.nodes[n];
-            let idx = node.entry.or_else(|| t.order.get(node.start).copied());
-            if let Some(e) = idx.and_then(|k| arc.manifest.entries.get(k)) {
-                let text = if e.virtual_entry { e.path.clone() } else { vp::target_path(e, &s.env, &remap).display().to_string() };
-                a.global::<App>().set_resolved_path(text.into());
+            {
+                let mut s = st.borrow_mut();
+                let node = s.tree.as_ref().and_then(|t| t.visible.get(i as usize).copied());
+                s.selected_node = node;
+            }
+            resolve_selected(&a, &st.borrow());
+        }
+    });
+    app.global::<App>().on_remap_changed({
+        let (w, st) = (w.clone(), st.clone());
+        move || {
+            if let Some(a) = w.upgrade() {
+                let s = st.borrow();
+                check_admin_needs(&a, &s);
+                resolve_selected(&a, &s);
             }
         }
     });
@@ -1049,6 +1371,8 @@ fn main() -> Result<(), slint::PlatformError> {
         move || {
             if let (Some(a), Some(p)) = (w.upgrade(), rfd::FileDialog::new().pick_folder()) {
                 a.global::<App>().set_restore_root(p.to_string_lossy().to_string().into());
+                a.global::<App>().set_restore_mode(1);
+                a.global::<App>().invoke_remap_changed();
             }
         }
     });
@@ -1060,6 +1384,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 let mut s = st.borrow_mut();
                 s.settings.out_dir = p.to_string_lossy().to_string();
                 settings::save(&s.settings);
+                drop(s);
+                update_scan_status(&a, &st.borrow());
             }
         }
     });
@@ -1068,11 +1394,27 @@ fn main() -> Result<(), slint::PlatformError> {
         move || {
             if let Some(a) = w.upgrade() {
                 let g = a.global::<App>();
-                let new = Settings { out_dir: g.get_out_dir().to_string(), level: g.get_default_level(), excludes: g.get_default_excludes().to_string(), theme: g.get_theme_index(), language: g.get_language_index(), policy: g.get_default_policy() };
+                let new = Settings { out_dir: g.get_out_dir().to_string(), level: g.get_default_level(), excludes: st.borrow().settings.excludes.clone(), theme: g.get_theme_index(), language: g.get_language_index(), policy: g.get_default_policy() };
+                let lang_changed = st.borrow().settings.language != new.language;
                 tr_table::apply_tr(&a.global::<Tr>(), new.language == 1);
                 a.global::<Theme>().set_rtl(new.language == 1);
                 settings::save(&new);
                 st.borrow_mut().settings = new;
+                // The output folder feeds the free-space and drive lines.
+                update_scan_status(&a, &st.borrow());
+                if lang_changed {
+                    // Strings built in Rust follow the language too.
+                    let s = st.borrow();
+                    refresh_items(&a, &s);
+                    update_scan_status(&a, &s);
+                    if !s.browsers.is_empty() {
+                        browser_rows(&a, &s);
+                    }
+                    if let Some(list) = &s.programs {
+                        programs_info(&a, list);
+                    }
+                    check_admin_needs(&a, &s);
+                }
                 #[cfg(windows)]
                 apply_backdrop(&a);
             }
@@ -1173,10 +1515,6 @@ fn main() -> Result<(), slint::PlatformError> {
         if first == "--resume" {
             if let Some(p) = std::fs::read(settings::data_dir().join("session.json")).ok().and_then(|b| serde_json::from_slice::<Profile>(&b).ok()) {
                 apply_profile(&app, &st, p);
-                let wifi = app.global::<App>().get_preset_wifi();
-                if wifi {
-                    app.global::<App>().set_preset_wifi(true);
-                }
             }
         } else if Path::new(first).exists() {
             load_archive(&app, &st, Path::new(first), None);

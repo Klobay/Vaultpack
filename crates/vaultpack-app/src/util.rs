@@ -1,3 +1,15 @@
+pub fn fmt_count(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 pub fn fmt_size(b: u64) -> String {
     const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = b as f64;
@@ -53,8 +65,4 @@ pub fn parse_drive_map(s: &str) -> std::collections::HashMap<char, char> {
         }
     }
     map
-}
-
-pub fn split_rules(s: &str) -> Vec<String> {
-    s.split(|c| c == ',' || c == '\n' || c == ';').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
 }

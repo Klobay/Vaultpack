@@ -11,6 +11,8 @@ pub struct Node {
     pub end: usize,
     pub size: u64,
     pub expanded: bool,
+    /// Lower-cased name, computed once so search does not allocate per node per keystroke.
+    lname: String,
     lookup: HashMap<String, usize>,
 }
 
@@ -65,7 +67,7 @@ fn components(e: &Entry) -> (Vec<String>, i32) {
 
 impl Tree {
     pub fn build(archive: &Archive) -> Tree {
-        let mut nodes = vec![Node { name: String::new(), icon: 0, children: Vec::new(), entry: None, start: 0, end: 0, size: 0, expanded: true, lookup: HashMap::new() }];
+        let mut nodes = vec![Node { name: String::new(), icon: 0, children: Vec::new(), entry: None, start: 0, end: 0, size: 0, expanded: true, lname: String::new(), lookup: HashMap::new() }];
         for (i, e) in archive.manifest.entries.iter().enumerate() {
             let (parts, leaf_icon) = components(e);
             if parts.is_empty() {
@@ -80,7 +82,7 @@ impl Tree {
                     Some(idx) if !(is_leaf && e.kind == EntryKind::File && nodes[idx].entry.is_some()) => idx,
                     _ => {
                         let icon = if is_leaf { leaf_icon } else if d == 0 && e.group.is_some() { leaf_icon.clamp(2, 4) } else { 0 };
-                        nodes.push(Node { name: p.clone(), icon, children: Vec::new(), entry: None, start: 0, end: 0, size: 0, expanded: false, lookup: HashMap::new() });
+                        nodes.push(Node { name: p.clone(), icon, children: Vec::new(), entry: None, start: 0, end: 0, size: 0, expanded: false, lname: p.to_lowercase(), lookup: HashMap::new() });
                         let idx = nodes.len() - 1;
                         nodes[cur].children.push(idx);
                         nodes[cur].lookup.insert(p.clone(), idx);
@@ -99,6 +101,10 @@ impl Tree {
         let n = archive.manifest.entries.len();
         let mut t = Tree { nodes, order: Vec::new(), selected: vec![true; n], query: String::new(), matches: Vec::new(), visible: Vec::new() };
         t.finalize(0, archive);
+        // The name lookup is only needed while building; free it.
+        for node in t.nodes.iter_mut() {
+            node.lookup = HashMap::new();
+        }
         t.matches = vec![true; t.nodes.len()];
         t
     }
@@ -109,7 +115,7 @@ impl Tree {
             let (na, nb) = (&self.nodes[a], &self.nodes[b]);
             let ga = (na.icon >= 2) as u8;
             let gb = (nb.icon >= 2) as u8;
-            gb.cmp(&ga).then((nb.children.is_empty()).cmp(&na.children.is_empty()).reverse()).then(na.name.to_lowercase().cmp(&nb.name.to_lowercase()))
+            gb.cmp(&ga).then((nb.children.is_empty()).cmp(&na.children.is_empty()).reverse()).then(na.lname.cmp(&nb.lname))
         });
         self.nodes[node].start = self.order.len();
         if let Some(e) = self.nodes[node].entry {
@@ -123,18 +129,24 @@ impl Tree {
         self.nodes[node].size = self.order[self.nodes[node].start..self.nodes[node].end].iter().map(|&i| archive.manifest.entries[i].size).sum();
     }
 
-    pub fn set_query(&mut self, q: &str) {
-        self.query = q.trim().to_lowercase();
+    /// Returns false when the query did not change, so callers can skip a refresh.
+    pub fn set_query(&mut self, q: &str) -> bool {
+        let q = q.trim().to_lowercase();
+        if q == self.query {
+            return false;
+        }
+        self.query = q;
         self.matches = vec![self.query.is_empty(); self.nodes.len()];
         if !self.query.is_empty() {
             self.mark(0);
         }
+        true
     }
 
     fn mark(&mut self, n: usize) -> bool {
-        let mut hit = !self.query.is_empty() && self.nodes[n].name.to_lowercase().contains(&self.query);
-        let kids = self.nodes[n].children.clone();
-        for k in kids {
+        let mut hit = !self.query.is_empty() && self.nodes[n].lname.contains(self.query.as_str());
+        for c in 0..self.nodes[n].children.len() {
+            let k = self.nodes[n].children[c];
             if self.mark(k) {
                 hit = true;
             }
@@ -148,7 +160,7 @@ impl Tree {
         for (k, &i) in self.order.iter().enumerate() {
             pre[k + 1] = pre[k] + self.selected[i] as usize;
         }
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(self.visible.len().max(64));
         self.visible.clear();
         let searching = !self.query.is_empty();
         let mut stack: Vec<(usize, i32)> = self.nodes[0].children.iter().rev().map(|&c| (c, 0)).collect();

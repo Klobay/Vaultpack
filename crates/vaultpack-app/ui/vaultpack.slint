@@ -1,29 +1,54 @@
-import { ScrollView, Palette } from "std-widgets.slint";
-import { Theme, Icons } from "theme.slint";
-import { Icon, PButton, IconButton, Card, Bar, Grip } from "widgets.slint";
-import { App, Tr } from "state.slint";
-import { BackupPage, RestorePage, SettingsPage } from "pages.slint";
+import "../assets/fonts/Nunito-Bold.ttf";
+import "../assets/fonts/Nunito-ExtraBold.ttf";
+import { Palette } from "std-widgets.slint";
+import { Theme, Icons, Ease } from "theme.slint";
+import { Icon, IconButton, Grip } from "widgets.slint";
+import { App, Tr, ItemRow, TreeRow, BrowserRow, LegendRow, StatusLine } from "state.slint";
+import { BackupPage, RestorePage, SettingsPage, ProgressView, SummaryDialog } from "pages.slint";
 
-export { App, Tr, ItemRow, TreeRow, BrowserRow } from "state.slint";
+export { App, Tr, ItemRow, TreeRow, BrowserRow, LegendRow, StatusLine } from "state.slint";
 export { Theme } from "theme.slint";
 
-component NavItem inherits Rectangle {
-    in property <string> icon;
+component Tab inherits Rectangle {
     in property <string> text;
+    in property <image> icon;
     in property <bool> active;
     callback clicked;
-    height: 44px;
-    border-radius: 12px;
-    background: active ? Theme.accent : ta.has-hover ? Theme.card-hover : transparent;
-    HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        spacing: 12px;
-        alignment: Theme.rtl ? end : start;
-        VerticalLayout { alignment: center; Icon { d: icon; size: 20px; tint: active ? white : Theme.sub; } }
-        Text { text: root.text; color: active ? white : Theme.sub; font-size: 15px; font-weight: active ? 700 : 500; vertical-alignment: center; }
+    height: 48px;
+    border-radius: 14px;
+    background: !active && ta.has-hover ? Theme.card-hover : transparent;
+    preferred-width: Math.ceil(row.preferred-width / 4px) * 4px;
+    transform-scale: ta.pressed ? 0.95 : 1.0;
+    animate background { duration: Theme.d-fast; }
+    animate transform-scale { duration: Theme.d-fast; easing: Ease.bounce; }
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 10px;
+        padding-left: 28px;
+        padding-right: 28px;
+        VerticalLayout { alignment: center; Icon { source: root.icon; size: 20px; tint: active ? Theme.text : Theme.sub; animate tint { duration: Theme.d-fast; } } }
+        Text { text: root.text; color: active ? Theme.text : Theme.sub; font-size: 17px; font-weight: 800; vertical-alignment: center; animate color { duration: Theme.d-fast; } }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component WinButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> danger;
+    in property <string> label;
+    callback clicked;
+    width: 46px;
+    background: ta.has-hover ? (danger ? Theme.close-hover : Theme.card-hover) : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: Theme.d-fast; }
+    Icon { source: icon; size: 16px; transform-scale: ta.pressed ? 0.85 : 1.0; animate transform-scale { duration: Theme.d-fast; easing: Ease.bounce; } tint: ta.has-hover && danger ? white : Theme.text; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+    ta := TouchArea { clicked => { root.clicked(); } }
 }
 
 export component VaultpackWindow inherits Window {
@@ -32,17 +57,24 @@ export component VaultpackWindow inherits Window {
     background: transparent;
     preferred-width: 1080px;
     preferred-height: 720px;
-    min-width: 900px;
+    min-width: 960px;
     min-height: 640px;
-    default-font-family: "Segoe UI Variable Display";
+    default-font-family: Theme.font;
+    default-font-weight: 700;
     icon: @image-url("../assets/vaultpack.png");
     in-out property <int> mode: App.theme-index;
-    // 0 = System (follow Windows), 1 = Dark, 2 = Light. Always resolved to a real dark/light value so
-    // both our colours and the built-in widgets (combo boxes, scroll bars) agree with each other.
+    // 0 = System (follow Windows), 1 = Dark, 2 = Light. Resolved to a real dark/light value so
+    // our colours and the built-in widgets (combo boxes, scroll bars) always agree.
     property <bool> system-dark: Theme.system-dark;
     function apply-mode() {
         Palette.color-scheme = mode == 1 ? ColorScheme.dark : mode == 2 ? ColorScheme.light : (system-dark ? ColorScheme.dark : ColorScheme.light);
     }
+    property <float> pos: App.page;
+    // Last Backup/Restore tab, so the pill shrinks in place when Settings opens.
+    property <int> page: App.page;
+    property <int> last-tab: 0;
+    changed page => { if page != 2 { last-tab = page; } }
+    animate pos { duration: Theme.d-page; easing: Ease.page; }
     init => { apply-mode(); }
     changed mode => { apply-mode(); }
     changed system-dark => { apply-mode(); }
@@ -54,149 +86,87 @@ export component VaultpackWindow inherits Window {
         border-width: Theme.dwm-round ? 0px : 1px;
         border-color: Theme.border;
 
+        // Top bar: logo, centred Backup / Restore tabs, settings and window controls.
         Rectangle {
-            x: Theme.rtl ? parent.width - self.width : 0px;
-            width: 220px;
-            background: Theme.nav-bg;
-            VerticalLayout {
-                padding: 14px;
-                padding-top: 22px;
-                spacing: 6px;
-                HorizontalLayout {
-                    spacing: 10px;
-                    padding-bottom: 18px;
-                    alignment: Theme.rtl ? end : start;
-                    Image {
-                        source: @image-url("../assets/vaultpack.png");
-                        width: 36px;
-                        height: 36px;
-                        image-fit: contain;
-                    }
-                    Text { text: "Vaultpack"; color: Theme.text; font-size: 21px; font-weight: 800; vertical-alignment: center; }
+            height: 72px;
+            y: 0px;
+            TouchArea {
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { App.drag-window(); }
                 }
-                NavItem { icon: Icons.backup; text: Tr.backup; active: App.page == 0; clicked => { App.page = 0; } }
-                NavItem { icon: Icons.restore; text: Tr.restore; active: App.page == 1; clicked => { App.page = 1; } }
-                NavItem { icon: Icons.settings; text: Tr.settings; active: App.page == 2; clicked => { App.page = 2; } }
-                Rectangle { vertical-stretch: 1; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    padding: 8px;
-                    alignment: Theme.rtl ? end : start;
-                    VerticalLayout { alignment: center; Icon { d: Icons.info; size: 16px; tint: Theme.sub; } }
-                    Text { text: App.version; color: Theme.sub; font-size: 13px; vertical-alignment: center; }
-                }
+                double-clicked => { App.toggle-maximize(); }
             }
-        }
-
-        Rectangle {
-            x: Theme.rtl ? 0px : 220px;
-            width: parent.width - 220px;
-            Rectangle {
-                y: 40px;
-                height: parent.height - 40px;
-                VerticalLayout {
-                    padding: 8px;
-                    padding-left: 30px;
-                    padding-right: 30px;
-                    padding-bottom: 24px;
-                    if App.page == 0: BackupPage { }
-                    if App.page == 1: RestorePage { }
-                    if App.page == 2: SettingsPage { }
-                }
+            HorizontalLayout {
+                x: Theme.rtl ? parent.width - self.width - 24px : 24px;
+                width: 200px;
+                spacing: 10px;
+                alignment: Theme.rtl ? end : start;
+                VerticalLayout { alignment: center; Image { source: @image-url("../assets/vaultpack.png"); width: 28px; height: 28px; image-fit: contain; } }
+                Text { text: "Vaultpack"; color: Theme.text; font-family: "Nunito"; font-size: 19px; font-weight: 800; vertical-alignment: center; }
             }
             Rectangle {
+                x: Theme.snap((parent.width - self.width) / 2);
+                y: 12px;
+                width: t1.preferred-width + t2.preferred-width + 12px;
+                height: 56px;
+                border-radius: 18px;
+                background: Theme.card-fill;
+                border-width: 1px;
+                border-color: Theme.card-rim;
+                // The pill glides without overshoot and the bar clips, so it never leaves the bar.
+                clip: true;
+                Rectangle {
+                    y: 4px;
+                    height: 48px;
+                    border-radius: 14px;
+                    background: Theme.raised-fill;
+                    border-width: 1px;
+                    border-color: Theme.raised-rim;
+                    // Springs to the active tab; on Settings it stays put and shrinks to nothing.
+                    x: root.last-tab == 1 ? t2.x : t1.x;
+                    width: root.last-tab == 1 ? t2.width : t1.width;
+                    transform-scale: App.page == 2 ? 0.001 : 1.0;
+                    animate x, width { duration: Theme.d-med; easing: Ease.bounce; }
+                    animate transform-scale { duration: Theme.d-med; easing: Ease.bounce; }
+                }
+                t1 := Tab { x: Theme.rtl ? 8px + t2.preferred-width : 4px; y: 4px; width: self.preferred-width; text: Tr.backup; icon: Icons.upload; active: App.page == 0; clicked => { App.page = 0; } }
+                t2 := Tab { x: Theme.rtl ? 4px : 8px + t1.preferred-width; y: 4px; width: self.preferred-width; text: Tr.restore; icon: Icons.download; active: App.page == 1; clicked => { App.page = 1; } }
+            }
+            if !Theme.rtl: HorizontalLayout {
+                x: Theme.snap(parent.width - self.width);
+                width: 198px;
                 height: 40px;
-                y: 0;
-                TouchArea {
-                    pointer-event(e) => {
-                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { App.drag-window(); }
-                    }
-                    double-clicked => { App.toggle-maximize(); }
-                }
-                HorizontalLayout {
-                    alignment: Theme.rtl ? start : end;
-                    spacing: 0px;
-                    Rectangle {
-                        width: 46px;
-                        background: m1.has-hover ? Theme.card-hover : transparent;
-                        Icon { d: Icons.minimize; size: 16px; tint: Theme.text; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
-                        m1 := TouchArea { clicked => { App.minimize(); } }
-                    }
-                    Rectangle {
-                        width: 46px;
-                        background: m2.has-hover ? Theme.card-hover : transparent;
-                        Icon { d: Icons.maximize; size: 14px; tint: Theme.text; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
-                        m2 := TouchArea { clicked => { App.toggle-maximize(); } }
-                    }
-                    Rectangle {
-                        width: 46px;
-                        background: m3.has-hover ? #e5484d : transparent;
-                        Icon { d: Icons.close; size: 16px; tint: m3.has-hover ? white : Theme.text; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
-                        m3 := TouchArea { clicked => { App.close-window(); } }
-                    }
-                }
+                alignment: end;
+                IconButton { icon: Icons.settings; label: Tr.settings; boxed: true; ring: App.page == 2; tint: Theme.text; width: 40px; height: 40px; clicked => { App.page = 2; } }
+                Rectangle { width: 20px; }
+                WinButton { icon: Icons.minus; label: "Minimize"; clicked => { App.minimize(); } }
+                WinButton { icon: Icons.square; label: "Maximize"; clicked => { App.toggle-maximize(); } }
+                WinButton { icon: Icons.x; label: "Close"; danger: true; clicked => { App.close-window(); } }
+            }
+            if Theme.rtl: HorizontalLayout {
+                x: 0px;
+                width: 198px;
+                height: 40px;
+                alignment: start;
+                WinButton { icon: Icons.x; label: "Close"; danger: true; clicked => { App.close-window(); } }
+                WinButton { icon: Icons.square; label: "Maximize"; clicked => { App.toggle-maximize(); } }
+                WinButton { icon: Icons.minus; label: "Minimize"; clicked => { App.minimize(); } }
+                Rectangle { width: 20px; }
+                IconButton { icon: Icons.settings; label: Tr.settings; boxed: true; ring: App.page == 2; tint: Theme.text; width: 40px; height: 40px; clicked => { App.page = 2; } }
             }
         }
 
-        if App.busy: Rectangle {
-            background: Theme.dark ? #000000b0 : #1b223366;
-            TouchArea { }
-            Card {
-                width: min(560px, parent.width - 60px);
-                height: 300px;
-                border-radius: 28px;
-                background: Theme.dialog-bg;
-                VerticalLayout {
-                    padding: 24px;
-                    spacing: 10px;
-                    Text { text: App.job-title; color: Theme.text; font-size: 28px; font-weight: 800; horizontal-alignment: Theme.start; }
-                    Text { text: App.job-status; color: Theme.sub; font-size: 13px; horizontal-alignment: Theme.start; }
-                    Text { text: Tr.overall + "  " + Math.round(App.overall * 100) + "%   " + App.counters; color: Theme.text; font-size: 13px; horizontal-alignment: Theme.start; }
-                    Bar { value: App.overall; }
-                    Text { text: Tr.current-file + ": " + App.current-file; color: Theme.sub; font-size: 12px; overflow: elide; horizontal-alignment: Theme.start; }
-                    Bar { value: App.file-progress; height: 5px; }
-                    Text { text: Tr.speed + ": " + App.speed + "     " + Tr.eta + ": " + App.eta; color: Theme.text; font-size: 13px; horizontal-alignment: Theme.start; }
-                    Rectangle { vertical-stretch: 1; }
-                    HorizontalLayout {
-                        spacing: 10px;
-                        alignment: Theme.rtl ? start : end;
-                        PButton { text: App.paused ? Tr.resume : Tr.pause; icon: App.paused ? Icons.play : Icons.pause; primary: false; width: 130px; clicked => { App.pause-toggle(); } }
-                        PButton { text: Tr.cancel; width: 120px; clicked => { App.cancel-job(); } }
-                    }
-                }
-            }
-        }
-
-        if App.summary-open: Rectangle {
-            background: Theme.dark ? #000000b0 : #1b223366;
-            TouchArea { }
-            Card {
-                width: min(640px, parent.width - 60px);
-                height: min(520px, parent.height - 60px);
-                border-radius: 28px;
-                background: Theme.dialog-bg;
-                VerticalLayout {
-                    padding: 24px;
-                    spacing: 12px;
-                    Text { text: App.summary-title; color: Theme.text; font-size: 28px; font-weight: 800; horizontal-alignment: Theme.start; }
-                    Rectangle {
-                        vertical-stretch: 1;
-                        border-radius: 8px;
-                        background: Theme.inset-bg;
-                        clip: true;
-                        ScrollView {
-                            Text { text: App.summary-text; color: Theme.text; font-size: 12px; wrap: word-wrap; width: parent.width - 20px; x: 10px; y: 8px; }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 10px;
-                        alignment: Theme.rtl ? start : end;
-                        if App.summary-has-manual: PButton { text: Tr.export-programs; primary: false; width: 190px; clicked => { App.export-programs(); } }
-                        PButton { text: Tr.export-log; primary: false; width: 130px; clicked => { App.export-log(); } }
-                        PButton { text: Tr.close; width: 110px; clicked => { App.close-summary(); } }
-                    }
-                }
-            }
+        Rectangle {
+            y: 72px;
+            height: parent.height - 72px;
+            clip: true;
+            // Pages sit side by side and slide with a small overshoot, so a tab change
+            // reads as moving between places. Direction flips in right-to-left mode.
+            BackupPage { x: (0 - root.pos) * self.width * (Theme.rtl ? -1 : 1); }
+            RestorePage { x: (1 - root.pos) * self.width * (Theme.rtl ? -1 : 1); }
+            SettingsPage { x: (2 - root.pos) * self.width * (Theme.rtl ? -1 : 1); }
+            if App.busy: ProgressView { }
+            if App.summary-open: SummaryDialog { }
         }
 
         Grip { x: parent.width - 5px; width: 5px; y: 10px; height: parent.height - 20px; dir: 0; mouse-cursor: e-resize; resize(d) => { App.resize-window(d); } }

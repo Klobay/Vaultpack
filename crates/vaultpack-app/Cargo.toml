@@ -10,7 +10,7 @@ name = "vaultpack"
 path = "src/main.rs"
 
 [dependencies]
-slint = { version = "1.12", features = ["unstable-winit-030"] }
+slint = { version = "1.12", features = ["unstable-winit-030", "renderer-skia"] }
 vaultpack-core = { path = "../vaultpack-core" }
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }

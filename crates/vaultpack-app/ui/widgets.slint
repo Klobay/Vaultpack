@@ -1,71 +1,95 @@
-import { Theme, Icons } from "theme.slint";
+import { Theme, Icons, Ease } from "theme.slint";
 
-export component Icon inherits Path {
-    in property <string> d;
-    in property <color> tint: Theme.text;
-    in property <length> size: 20px;
+export component Icon inherits Image {
+    in property <color> tint: Theme.sub;
+    in property <length> size: 18px;
     width: size;
     height: size;
-    viewbox-width: 24;
-    viewbox-height: 24;
-    commands: d;
-    fill: tint;
+    colorize: tint;
+    image-fit: contain;
 }
 
+// Primary (filled) or secondary (raised) button. Hover only changes the fill; press shrinks
+// to 0.96 so the button never grows past its own box.
 export component PButton inherits Rectangle {
     in property <string> text;
-    in property <string> icon;
+    in property <image> icon;
     in property <bool> enabled: true;
     in property <bool> primary: true;
+    in property <length> pad: 16px;
     callback clicked;
-    height: 38px;
-    min-width: 40px;
-    border-radius: self.height / 2;
-    background: !enabled ? Theme.disabled : primary ? (ta.pressed ? Theme.accent-down : ta.has-hover ? Theme.accent-hover : Theme.accent) : (ta.pressed ? Theme.border : ta.has-hover ? Theme.card-hover : Theme.field-bg);
-    HorizontalLayout {
+    height: 36px;
+    horizontal-stretch: 0;
+    border-radius: 10px;
+    border-width: primary || !enabled ? 0px : 1px;
+    border-color: Theme.raised-rim;
+    background: !enabled ? Theme.disabled : primary ? (ta.has-hover ? Theme.primary-hover-fill : Theme.primary-fill) : (ta.pressed ? Theme.border-strong : ta.has-hover ? Theme.raised-hover-fill : Theme.raised-fill);
+    preferred-width: row.preferred-width;
+    min-width: row.min-width;
+    transform-scale: enabled && ta.pressed ? 0.96 : 1.0;
+    animate transform-scale { duration: Theme.d-fast; easing: Ease.bounce; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    row := HorizontalLayout {
         alignment: center;
         spacing: 8px;
-        padding-left: 14px;
-        padding-right: 14px;
-        if icon != "": VerticalLayout {
-            alignment: center;
-            Icon { d: icon; size: 16px; tint: !enabled || primary ? white : Theme.text; }
-        }
-        Text { text: root.text; color: !enabled || primary ? white : Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center; overflow: elide; }
+        padding-left: root.pad;
+        padding-right: root.pad;
+        if icon.width > 0: VerticalLayout { alignment: center; Icon { source: root.icon; size: 16px; tint: !enabled ? Theme.muted : primary ? Theme.on-primary : Theme.text; } }
+        Text { text: root.text; color: !enabled ? Theme.muted : primary ? Theme.on-primary : Theme.text; font-size: 14px; font-weight: 800; vertical-alignment: center; overflow: elide; }
     }
-    ta := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: root.enabled ? pointer : default; clicked => { root.clicked(); } }
 }
 
 export component IconButton inherits Rectangle {
-    in property <string> icon;
+    in property <image> icon;
     in property <color> tint: Theme.sub;
-    in property <length> size: 16px;
+    in property <bool> boxed: false;
+    in property <bool> ring: false;
+    in property <string> label;
     callback clicked;
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-    background: ta.has-hover ? Theme.card-hover : transparent;
-    Icon { d: icon; size: root.size; tint: ta.has-hover ? Theme.text : root.tint; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: boxed ? (ta.has-hover ? Theme.raised-hover-fill : Theme.raised-fill) : (ta.has-hover ? Theme.card-hover : transparent);
+    border-width: boxed ? 1px : 0px;
+    border-color: Theme.raised-rim;
+    transform-scale: ta.pressed ? 0.9 : 1.0;
+    animate transform-scale { duration: Theme.d-fast; easing: Ease.bounce; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        border-radius: 10px;
+        border-width: 2px;
+        border-color: Theme.accent;
+        transform-scale: root.ring ? 1.0 : 0.001;
+        animate transform-scale { duration: Theme.d-med; easing: Ease.bounce; }
+    }
+    Icon { source: icon; size: 18px; tint: ta.has-hover ? Theme.text : root.tint; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 export component Card inherits Rectangle {
-    background: Theme.card;
-    border-radius: 20px;
+    background: Theme.card-fill;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.card-rim;
 }
 
-export component IconTile inherits Rectangle {
-    in property <string> icon;
-    in property <length> tile: 40px;
-    width: tile;
-    height: tile;
-    border-radius: tile * 0.3;
-    background: Theme.accent;
-    Icon { d: icon; tint: white; size: tile * 0.5; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+export component Hairline inherits Rectangle {
+    height: 1px;
+    vertical-stretch: 0;
+    background: Theme.border;
+}
+
+// 8px status / segment dot.
+export component Dot inherits Rectangle {
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
 }
 
 export component Check3 inherits Rectangle {
@@ -75,29 +99,36 @@ export component Check3 inherits Rectangle {
     height: 18px;
     border-radius: 5px;
     border-width: 1.5px;
-    border-color: state == 0 ? Theme.sub : Theme.accent;
-    background: state == 0 ? transparent : Theme.accent;
-    if state == 1: Icon { d: Icons.check; size: 14px; tint: white; x: 1px; y: 1px; }
-    if state == 2: Rectangle { width: 8px; height: 2px; background: white; x: 5px; y: 8px; }
-    TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
+    border-color: state == 0 ? Theme.border-strong : Theme.accent;
+    background: state == 0 ? transparent : Theme.accent-fill;
+    animate border-color { duration: Theme.d-fast; }
+    transform-scale: ta.pressed ? 0.85 : 1.0;
+    animate transform-scale { duration: Theme.d-fast; easing: Ease.bounce; }
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.state == 1;
+    accessible-action-default => { root.toggled(); }
+    Icon { source: Icons.check; size: 12px; tint: Theme.on-accent; x: 3px; y: 3px; transform-scale: state == 1 ? 1.0 : 0.001; animate transform-scale { duration: Theme.d-med; easing: Ease.bounce; } }
+    Rectangle { width: 8px; height: 2px; border-radius: 1px; background: Theme.on-accent; x: 5px; y: 8px; transform-scale: state == 2 ? 1.0 : 0.001; animate transform-scale { duration: Theme.d-med; easing: Ease.bounce; } }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.toggled(); } }
 }
 
-export component DashedBox inherits Rectangle {
-    in property <color> line: Theme.sub;
-    in property <bool> active: false;
-    border-radius: 24px;
-    border-width: 2px;
-    border-color: active ? Theme.accent : Theme.border;
-    background: active ? Theme.accent-soft : Theme.card;
-}
-
+// Progress bar: single accent fill on the raised track. Real quantities ease out, never overshoot.
 export component Bar inherits Rectangle {
     in property <float> value;
-    height: 8px;
-    border-radius: 4px;
-    background: Theme.field-bg;
+    in property <length> thickness: 40px;
+    in property <brush> fill: Theme.accent-fill;
+    height: thickness;
+    vertical-stretch: 0;
+    border-radius: thickness >= 16px ? 10px : thickness / 2;
+    background: Theme.raised;
     clip: true;
-    Rectangle { x: Theme.rtl ? parent.width - self.width : 0px; width: parent.width * Math.min(1, Math.max(0, root.value)); background: Theme.accent; border-radius: 4px; animate width { duration: 120ms; } }
+    Rectangle {
+        x: Theme.rtl ? parent.width - self.width : 0px;
+        width: parent.width * Math.min(1, Math.max(0, root.value));
+        background: root.fill;
+        animate width { duration: Theme.d-med; easing: ease-out; }
+    }
 }
 
 export component Field inherits Rectangle {
@@ -105,51 +136,211 @@ export component Field inherits Rectangle {
     in property <string> placeholder;
     in property <bool> secret: false;
     in property <bool> editable: true;
+    in property <bool> mono: false;
+    // Optional 16px leading icon (search field); text starts after it.
+    in property <image> lead;
+    // Optional trailing icon button inside the field (show / hide password).
+    in property <image> trail;
+    in property <color> trail-tint: Theme.sub;
+    in property <string> trail-label;
+    in property <bool> lead-clickable: false;
+    in property <string> lead-label;
+    property <length> pad-start: lead.width > 0 ? 36px : 12px;
+    property <length> pad-end: trail.width > 0 ? 40px : 12px;
     callback edited(string);
-    height: 40px;
-    border-radius: 12px;
-    border-width: 2px;
-    border-color: input.has-focus ? Theme.accent : transparent;
+    callback accepted(string);
+    callback lead-clicked();
+    callback trail-clicked();
+    height: 36px;
+    vertical-stretch: 0;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
     background: Theme.field-bg;
+    animate border-color { duration: Theme.d-fast; }
+    forward-focus: input;
+    property <bool> lead-hover;
+    if lead.width > 0: Icon { source: root.lead; size: 16px; tint: root.lead-hover ? Theme.text : Theme.muted; x: Theme.rtl ? parent.width - 28px : 12px; y: (parent.height - self.height) / 2; }
+    if lead.width > 0 && root.lead-clickable: TouchArea {
+        x: Theme.rtl ? parent.width - 36px : 4px;
+        width: 32px;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.lead-label;
+        accessible-action-default => { root.lead-clicked(); }
+        changed has-hover => { root.lead-hover = self.has-hover; }
+        clicked => { root.lead-clicked(); }
+    }
+    if trail.width > 0: Rectangle {
+        x: Theme.rtl ? 4px : parent.width - 36px; y: 2px; width: 32px; height: parent.height - 4px;
+        border-radius: 6px;
+        background: tr.has-hover ? Theme.card-hover : transparent;
+        accessible-role: button;
+        accessible-label: root.trail-label;
+        accessible-action-default => { root.trail-clicked(); }
+        Icon { source: root.trail; size: 16px; tint: tr.has-hover ? Theme.text : root.trail-tint; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+        tr := TouchArea { mouse-cursor: pointer; clicked => { root.trail-clicked(); } }
+    }
     input := TextInput {
-        x: 12px;
+        x: Theme.rtl ? root.pad-end : root.pad-start;
         y: 0px;
-        width: parent.width - 24px;
+        width: parent.width - root.pad-end - root.pad-start;
         height: parent.height;
         vertical-alignment: center;
         text <=> root.text;
         color: Theme.text;
         font-size: 14px;
+        font-family: root.mono ? "Consolas" : Theme.font;
         selection-background-color: Theme.accent;
-        selection-foreground-color: white;
+        selection-foreground-color: Theme.on-accent;
         input-type: secret ? InputType.password : InputType.text;
         read-only: !editable;
+        single-line: true;
         horizontal-alignment: Theme.start;
+        accessible-placeholder-text: root.placeholder;
         edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
     }
     if text == "": Text {
-        x: 12px;
+        x: Theme.rtl ? root.pad-end : root.pad-start;
         y: 0px;
-        width: parent.width - 24px;
+        width: parent.width - root.pad-end - root.pad-start;
         height: parent.height;
         text: placeholder;
-        color: Theme.sub;
+        color: Theme.muted;
         font-size: 14px;
+        font-family: root.mono ? "Consolas" : Theme.font;
         vertical-alignment: center;
         horizontal-alignment: Theme.start;
         overflow: elide;
+        accessible-role: none;
     }
 }
 
 export component Toggle inherits Rectangle {
     in-out property <bool> checked;
+    in property <string> label;
     callback toggled(bool);
-    width: 50px;
-    height: 30px;
-    border-radius: 15px;
-    background: checked ? Theme.green : Theme.disabled;
-    Rectangle { width: 26px; height: 26px; border-radius: 13px; background: white; y: 2px; x: checked ? 22px : 2px; animate x { duration: 120ms; } }
-    TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; root.toggled(root.checked); } }
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: checked ? transparent : Theme.border;
+    background: checked ? Theme.accent-fill : Theme.raised-fill;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.checked = !root.checked; root.toggled(root.checked); }
+    Rectangle { width: 16px; height: 16px; border-radius: 8px; background: checked ? Theme.on-accent : Theme.muted; y: 3px; x: checked ? 21px : 3px; transform-scale: ta.pressed ? 0.85 : 1.0; animate x { duration: Theme.d-med; easing: Ease.bounce; } animate transform-scale { duration: Theme.d-fast; easing: Ease.bounce; } }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; root.toggled(root.checked); } }
+}
+
+// Segmented control: 2px inner padding, 2px between cells, one raised pill that springs between cells.
+export component Seg inherits Rectangle {
+    in property <[string]> labels;
+    in-out property <int> index;
+    callback selected(int);
+    property <length> inset: 2px;
+    property <int> n: Math.max(1, labels.length);
+    property <length> cell: Math.floor((root.width - 2 * inset - (n - 1) * inset) / n / 1px) * 1px;
+    property <length> lead: inset + Math.floor((root.width - 2 * inset - cell * n - (n - 1) * inset) / 2px) * 1px;
+    height: 36px;
+    vertical-stretch: 0;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.field-bg;
+    pure function cell-x(i: int) -> length {
+        root.lead + (Theme.rtl ? root.n - 1 - i : i) * (root.cell + root.inset)
+    }
+    Rectangle {
+        x: root.cell-x(root.index);
+        y: root.inset;
+        width: root.cell;
+        height: root.height - 2 * root.inset;
+        border-radius: 8px;
+        background: Theme.raised-fill;
+        border-width: 1px;
+        border-color: Theme.raised-rim;
+        animate x { duration: Theme.d-med; easing: Ease.bounce; }
+    }
+    for l[i] in root.labels: Rectangle {
+        x: root.cell-x(i);
+        y: root.inset;
+        width: root.cell;
+        height: root.height - 2 * root.inset;
+        border-radius: 8px;
+        background: i != root.index && t.has-hover ? Theme.card-hover : transparent;
+        transform-scale: t.pressed ? 0.95 : 1.0;
+        animate background { duration: Theme.d-fast; }
+        animate transform-scale { duration: Theme.d-fast; easing: Ease.bounce; }
+        accessible-role: tab;
+        accessible-label: l;
+        accessible-item-selected: i == root.index;
+        accessible-action-default => { root.index = i; root.selected(i); }
+        Text { width: parent.width; height: parent.height; text: l; color: i == root.index ? Theme.text : Theme.sub; font-size: 13px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; overflow: elide; animate color { duration: Theme.d-fast; } }
+        t := TouchArea { mouse-cursor: pointer; clicked => { if root.index != i { root.index = i; root.selected(i); } } }
+    }
+}
+
+export component Select inherits Rectangle {
+    in property <[string]> model;
+    in property <string> placeholder;
+    in-out property <int> current-index: -1;
+    callback selected(int);
+    height: 36px;
+    vertical-stretch: 0;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.border-strong : Theme.border;
+    background: ta.has-hover ? Theme.card-hover : Theme.field-bg;
+    animate border-color, background { duration: Theme.d-fast; }
+    transform-scale: ta.pressed ? 0.98 : 1.0;
+    animate transform-scale { duration: Theme.d-fast; easing: Ease.bounce; }
+    accessible-role: combobox;
+    accessible-value: txt.text;
+    accessible-action-default => { pop.show(); }
+    txt := Text {
+        x: Theme.rtl ? 36px : 12px;
+        y: 0px;
+        width: parent.width - 48px;
+        height: parent.height;
+        text: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : root.placeholder;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 800;
+        vertical-alignment: center;
+        horizontal-alignment: Theme.start;
+        overflow: elide;
+    }
+    Icon { source: Icons.chevron-down; size: 16px; tint: Theme.sub; x: Theme.rtl ? 12px : parent.width - 28px; y: 10px; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { pop.show(); } }
+    pop := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.model.length * 32px + 10px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Theme.card;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            VerticalLayout {
+                padding: 4px;
+                spacing: 0px;
+                for m[i] in root.model: Rectangle {
+                    height: 32px;
+                    border-radius: 6px;
+                    background: oa.has-hover ? Theme.raised : transparent;
+                    Text { x: Theme.rtl ? 32px : 8px; width: parent.width - 40px; height: parent.height; text: m; color: Theme.text; font-size: 14px; font-weight: i == root.current-index ? 800 : 700; vertical-alignment: center; horizontal-alignment: Theme.start; overflow: elide; }
+                    if i == root.current-index: Icon { source: Icons.check; size: 16px; tint: Theme.accent; x: Theme.rtl ? 8px : parent.width - 24px; y: 8px; }
+                    oa := TouchArea { mouse-cursor: pointer; clicked => { root.current-index = i; root.selected(i); pop.close(); } }
+                }
+            }
+        }
+    }
 }
 
 export component Grip inherits TouchArea {

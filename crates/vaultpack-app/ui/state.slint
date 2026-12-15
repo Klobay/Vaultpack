@@ -1,93 +1,119 @@
-export struct ItemRow { name: string, detail: string, folder: bool }
+export struct ItemRow { name: string, path: string, size: string, folder: bool, share: float }
+// Storage-bar legend: up to three items plus one "N more" row. tone indexes Theme.seg.
+export struct LegendRow { name: string, size: string, tone: int }
+// Backup status lines. kind: 0 good (green), 1 attention (orange), 2 error (red), 3 neutral.
+export struct StatusLine { text: string, kind: int }
 export struct TreeRow { depth: int, label: string, size: string, state: int, has-children: bool, expanded: bool, icon: int }
 export struct BrowserRow { label: string, size: string, checked: bool, running: bool }
 
+// UI strings. English defaults live here; src/tr_table.rs swaps in Arabic.
 export global Tr {
     in property <string> backup: "Backup";
     in property <string> restore: "Restore";
     in property <string> settings: "Settings";
-    in property <string> backup-sub: "Create a secure archive of your files";
-    in property <string> restore-sub: "Restore files from a Vaultpack archive";
-    in property <string> settings-sub: "Configure Vaultpack defaults";
-    in property <string> drop-title: "Drag & drop files or folders here";
+    in property <string> drop-title: "Drop files or folders here";
     in property <string> drop-sub: "or click to browse";
     in property <string> add-files: "Add files";
     in property <string> add-folder: "Add folder";
-    in property <string> selected-items: "Selected Items";
-    in property <string> no-items: "No items selected";
-    in property <string> password: "Password (optional)";
-    in property <string> password-ph: "Enter a password to encrypt this archive";
-    in property <string> password-tip: "Argon2id + XChaCha20-Poly1305. File names are hidden too. Without a password nothing is encrypted.";
-    in property <string> compression: "Compression Level";
+    in property <string> selected-items: "Selected items";
+    in property <string> no-items: "Nothing selected yet";
+    in property <string> password: "Password";
+    in property <string> optional: "optional";
+    in property <string> password-ph: "Leave empty for no encryption";
+    in property <string> compression: "Compression";
     in property <string> fast: "Fast";
-    in property <string> recommended: "Recommended";
+    in property <string> recommended: "Default";
     in property <string> maximum: "Maximum";
-    in property <string> start-backup: "Start Backup";
+    in property <string> start-backup: "Start backup";
     in property <string> ready: "Ready";
-    in property <string> presets: "Special presets";
     in property <string> browsers: "Browser profiles";
     in property <string> browsers-sub: "Bookmarks, preferences, extensions, history";
     in property <string> browsers-note: "Saved passwords and cookies only decrypt on the original Windows account.";
+    in property <string> no-browsers: "No supported browser profiles were found";
+    in property <string> browsers-running: "Some browsers are running. Close them or locked files may be skipped.";
+    in property <string> running: "running";
     in property <string> wifi: "Wi-Fi networks";
-    in property <string> wifi-sub: "Saved profiles with keys (needs administrator)";
+    in property <string> wifi-sub: "Saved networks with keys, needs administrator";
     in property <string> wifi-warn: "Wi-Fi keys are stored in clear text. Set a password to encrypt this archive.";
     in property <string> programs: "Installed programs";
     in property <string> programs-sub: "Registry list and winget matches";
-    in property <string> excludes: "Exclude rules";
-    in property <string> excludes-ph: "*.tmp, node_modules, Cache";
     in property <string> save-profile: "Save profile";
     in property <string> load-profile: "Load profile";
     in property <string> close-browsers: "Close browsers";
-    in property <string> relaunch: "Relaunch as administrator";
+    in property <string> relaunch: "Relaunch";
     in property <string> open-archive: "Open archive";
     in property <string> open-sub: "Drop a .vpk file here or click to open";
     in property <string> unlock: "Unlock";
-    in property <string> close-archive: "Close archive";
+    in property <string> close-archive: "Close";
     in property <string> open-another: "Open another";
     in property <string> archive-password: "This archive is encrypted. Enter its password.";
-    in property <string> search: "Search archive contents";
-    in property <string> select-all: "Select All";
-    in property <string> deselect-all: "Deselect All";
+    in property <string> search: "Search archive";
+    in property <string> select-all: "Select all";
+    in property <string> deselect-all: "Deselect all";
     in property <string> invert: "Invert";
     in property <string> expand-all: "Expand all";
     in property <string> collapse-all: "Collapse all";
     in property <string> conflict: "If a file exists";
-    in property <string> ask: "Keep both";
     in property <string> overwrite: "Overwrite";
     in property <string> skip: "Skip";
     in property <string> keep-both: "Keep both";
     in property <string> overwrite-older: "Overwrite only if older";
-    in property <string> other-root: "Restore to a different folder";
-    in property <string> drive-map: "Drive remap (D=E)";
+    in property <string> drive-map: "Drive remap";
     in property <string> resolved: "Target";
     in property <string> do-restore: "Restore";
-    in property <string> output-folder: "Default output folder";
-    in property <string> default-compression: "Default compression";
-    in property <string> default-excludes: "Default exclude rules";
+    in property <string> restore-note: "Every restored file is checked against its hash";
+    in property <string> output-folder: "Output folder";
+    in property <string> output-folder-sub: "Where new archives are saved";
+    in property <string> default-compression: "Compression";
+    in property <string> default-compression-sub: "Applies to every new backup";
+    in property <string> conflict-default: "If a file exists";
+    in property <string> conflict-default-sub: "Default when restoring";
     in property <string> theme: "Theme";
+    in property <string> theme-sub: "System follows Windows";
     in property <string> system: "System";
     in property <string> dark: "Dark";
     in property <string> light: "Light";
     in property <string> language: "Language";
-    in property <string> conflict-default: "Default conflict policy";
+    in property <string> language-sub: "Arabic switches the layout to right to left";
     in property <string> export-log: "Export log";
-    in property <string> browse: "Browse";
     in property <string> pause: "Pause";
     in property <string> resume: "Resume";
     in property <string> cancel: "Cancel";
-    in property <string> overall: "Overall";
-    in property <string> current-file: "Current file";
     in property <string> speed: "Speed";
-    in property <string> eta: "ETA";
-    in property <string> done: "Done";
+    in property <string> eta: "Time left";
+    in property <string> files-stat: "Files";
+    in property <string> backup-note: "Written to a temporary file, renamed once verification passes";
     in property <string> close: "Close";
-    in property <string> export-programs: "Export manual list";
-    in property <string> selected: "Selected";
+    in property <string> export-programs: "Export programs";
     in property <string> items-word: "items";
+    in property <string> files-word: "files";
+    in property <string> save-to: "Save to";
+    in property <string> restore-folder: "Restore to folder";
+    in property <string> restore-folder-ph: "Choose a folder";
+    in property <string> from-drive: "Backed up from";
+    in property <string> to-drive: "Restore to";
+    in property <string> defaults: "Defaults";
+    in property <string> appearance: "Appearance";
+    in property <string> about: "About";
+    in property <string> activity-log: "Activity log";
+    in property <string> activity-log-sub: "Details of the last backup or restore";
+    in property <string> version-word: "Version";
+    in property <string> running-admin: "Running as administrator";
+    in property <string> standard-user: "Standard user";
+    in property <string> show-password: "Show password";
+    in property <string> choose-folder: "Choose folder";
+    in property <string> remove: "Remove";
+    in property <string> restore-to: "Restore to";
+    in property <string> original-paths: "Original paths";
+    in property <string> another-folder: "Another folder";
+    in property <string> phase-scan: "Scan";
+    in property <string> phase-write: "Write archive";
+    in property <string> phase-verify: "Verify";
 }
 
 export global App {
     in-out property <int> page: 0;
+    // Backup page status row. status-kind: 0 ready (green), 1 attention (orange), 2 error (red).
     in-out property <string> status: "Ready";
     in-out property <int> status-kind: 0;
     in-out property <bool> dragging: false;
@@ -95,51 +121,78 @@ export global App {
     in-out property <string> password;
     in-out property <bool> show-password: false;
     in-out property <int> level: 1;
-    in-out property <string> excludes;
     in-out property <bool> preset-browsers: false;
     in-out property <bool> preset-wifi: false;
     in-out property <bool> preset-programs: false;
+    // Real counts from detection; empty until detection has run.
+    in-out property <string> browsers-info;
+    in-out property <string> programs-info;
+    in-out property <bool> browsers-loading: false;
     in-out property <[BrowserRow]> browser-rows;
     in-out property <bool> browser-running: false;
+    // Backup-side administrator banner (Wi-Fi export).
     in-out property <bool> need-admin: false;
-    in-out property <string> scan-info;
+    in-out property <string> admin-text;
+    in-out property <string> total-size: "0 B";
+    // Counts with their nouns, pluralised on the Rust side.
+    in-out property <string> total-files: "0 files";
+    in-out property <string> items-count: "0 items";
+    in-out property <bool> elevated: false;
+    in-out property <[LegendRow]> legend;
+    // Facts about the destination and shadow copy, under the main status line.
+    in-out property <[StatusLine]> status-lines;
 
     in-out property <bool> archive-open: false;
     in-out property <bool> needs-password: false;
+    in-out property <string> unlock-error;
     in-out property <string> archive-name;
+    in-out property <string> archive-size;
     in-out property <string> archive-password;
     in-out property <string> search;
     in-out property <[TreeRow]> tree-rows;
-    in-out property <string> restore-footer;
+    in-out property <string> restore-size;
+    in-out property <bool> restore-empty: false;
+    // Engine policy index: 0/3 keep both, 1 overwrite, 2 skip, 4 overwrite if older.
     in-out property <int> policy: 0;
+    // 0 = original paths, 1 = another folder (restore-root holds it).
+    in-out property <int> restore-mode: 0;
     in-out property <string> restore-root;
-    in-out property <string> drive-map;
+    in-out property <string> drive-from;
+    in-out property <string> drive-to;
     in-out property <string> resolved-path;
+    // Restore-side administrator banner (protected targets, Wi-Fi import).
+    in-out property <bool> restore-need-admin: false;
+    in-out property <string> restore-admin-text;
 
     in-out property <string> out-dir;
     in-out property <int> default-level: 1;
-    in-out property <string> default-excludes;
     in-out property <int> theme-index: 0;
     in-out property <int> language-index: 0;
     in-out property <int> default-policy: 0;
 
     in-out property <bool> busy: false;
     in-out property <bool> paused: false;
+    in-out property <bool> job-is-backup: true;
+    // Backup steps: 0 scan, 1 write archive, 2 verify. Driven by real engine events.
+    in-out property <int> job-phase: 0;
     in-out property <string> job-title;
+    in-out property <string> job-target;
     in-out property <string> job-status;
     in-out property <float> overall: 0;
     in-out property <float> file-progress: 0;
     in-out property <string> current-file;
+    in-out property <string> current-size;
     in-out property <string> speed;
     in-out property <string> eta;
     in-out property <string> counters;
+    in-out property <string> files-done;
 
     in-out property <bool> summary-open: false;
     in-out property <string> summary-title;
     in-out property <string> summary-text;
     in-out property <bool> summary-has-manual: false;
     in-out property <bool> maximized: false;
-    in-out property <string> version: "v1.0.0";
+    in-out property <string> version: "1.0.0";
 
     callback minimize();
     callback toggle-maximize();
@@ -156,7 +209,6 @@ export global App {
     callback browser-toggled(int, bool);
     callback close-browsers();
     callback relaunch-admin();
-    callback add-exclude-preset(int);
     callback open-archive();
     callback unlock();
     callback close-archive();
@@ -165,6 +217,7 @@ export global App {
     callback tree-expand(int);
     callback tree-select(int);
     callback tree-bulk(int);
+    callback remap-changed();
     callback start-restore();
     callback browse-root();
     callback browse-output();
@@ -174,4 +227,9 @@ export global App {
     callback close-summary();
     callback export-log();
     callback export-programs();
+
+    // The engine has no interactive "ask" mode; the list shows the four real policies.
+    // Maps between list rows and engine indices (0 keep both, 1 overwrite, 2 skip, 4 overwrite if older).
+    public pure function policy-row(p: int) -> int { p == 4 ? 3 : p == 3 ? 0 : p }
+    public pure function row-policy(r: int) -> int { r == 3 ? 4 : r }
 }
