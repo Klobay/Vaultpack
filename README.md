@@ -40,8 +40,8 @@ Reinstalling Windows means hunting down your documents, re-adding Wi-Fi password
     <td><img src="docs/assets/app-arabic.png" alt="Arabic Version, Light Mode"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Restore Page</sub></td>
-    <td align="center"><sub>Arabic version</sub></td>
+    <td align="center"><sub>English Version, Dark Mode</sub></td>
+    <td align="center"><sub>Arabic Version, Light Mode</sub></td>
   </tr>
 </table>
 
