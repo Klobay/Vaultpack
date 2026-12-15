@@ -13,10 +13,12 @@ export component Icon inherits Image {
 component FocusRing inherits Rectangle {
     in property <bool> show;
     in property <length> radius;
+    in property <length> w;
+    in property <length> h;
     x: -2px - 1px;
     y: -2px - 1px;
-    width: parent.width + 6px;
-    height: parent.height + 6px;
+    width: w + 6px;
+    height: h + 6px;
     border-radius: radius + 3px;
     border-width: show ? 2px : 0px;
     border-color: Theme.accent;
@@ -69,7 +71,7 @@ export component PButton inherits Rectangle {
             reject
         }
     }
-    FocusRing { show: fs.has-focus && root.enabled; radius: root.height / 2; }
+    FocusRing { show: fs.has-focus && root.enabled; radius: root.height / 2; w: parent.width; h: parent.height; }
 }
 
 // Round icon button, 32px by default. boxed adds the secondary fill and control border.
@@ -104,7 +106,7 @@ export component IconButton inherits Rectangle {
             reject
         }
     }
-    FocusRing { show: fs.has-focus; radius: root.height / 2; }
+    FocusRing { show: fs.has-focus; radius: root.height / 2; w: parent.width; h: parent.height; }
 }
 
 // Vault-stone panel: holds its title and content directly. 16px radius, 1px border, no shadow.
@@ -227,7 +229,7 @@ export component Field inherits Rectangle {
     animate border-color { duration: Theme.d-fast; easing: ease-out; }
     forward-focus: input;
     property <bool> lead-hover;
-    fa := TouchArea { mouse-cursor: text; clicked => { input.focus(); } }
+    fa := TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
     if lead.width > 0: Icon { source: root.lead; size: 16px; tint: root.lead-hover ? Theme.text : Theme.muted; x: Theme.rtl ? parent.width - 29px : 13px; y: (parent.height - self.height) / 2; }
     if lead.width > 0 && root.lead-clickable: TouchArea {
         x: Theme.rtl ? parent.width - 37px : 5px;
@@ -321,7 +323,7 @@ export component Toggle inherits Rectangle {
             reject
         }
     }
-    FocusRing { show: fs.has-focus; radius: 10px; }
+    FocusRing { show: fs.has-focus; radius: 10px; w: parent.width; h: parent.height; }
 }
 
 // Segmented control: a neutral track with one white pill that slides between cells.
@@ -378,7 +380,7 @@ export component Seg inherits Rectangle {
     function property-step(d: int) {
         if root.index + d >= 0 && root.index + d < root.n { root.index = root.index + d; root.selected(root.index); }
     }
-    FocusRing { show: fs.has-focus; radius: root.height / 2; }
+    FocusRing { show: fs.has-focus; radius: root.height / 2; w: parent.width; h: parent.height; }
 }
 
 export component Select inherits Rectangle {
