@@ -36,12 +36,12 @@ Reinstalling Windows means hunting down your documents, re-adding Wi-Fi password
 
 <table>
   <tr>
-    <td><img src="docs/assets/app-restore.png" alt="Restore page showing the archive tree, drive remap from D: to E: and the Restore button"></td>
-    <td><img src="docs/assets/app-arabic.png" alt="Backup page in Arabic with a mirrored right-to-left layout in the light theme"></td>
+    <td><img src="docs/assets/app-backup.png" alt="English Version, Dark Mode"></td>
+    <td><img src="docs/assets/app-arabic.png" alt="Arabic Version, Light Mode"></td>
   </tr>
   <tr>
-    <td align="center"><sub>Restore with drive remapping</sub></td>
-    <td align="center"><sub>Arabic, right to left, light theme</sub></td>
+    <td align="center"><sub>Restore Page</sub></td>
+    <td align="center"><sub>Arabic version</sub></td>
   </tr>
 </table>
 
