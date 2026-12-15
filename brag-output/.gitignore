@@ -1,0 +1,7 @@
+# Rendered frames, stills, copied fonts/logo and intermediate media are rebuilt by work/render.js and work/music.py
+work/frames/
+work/stills/
+work/fonts/
+work/*.png
+work/*.wav
+work/raw.mp4
