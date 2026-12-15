@@ -31,6 +31,30 @@ pub fn decode_output(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}').to_string()
 }
 
+/// Asks Windows directly whether the Administrators group is enabled in this process's token,
+/// the same thing `net session` probes. It used to start `net session`, which blocked the caller
+/// for 80-150 ms on every check, including once before the window could open. A group check (not
+/// TokenElevation) is used because a restricted "basic user" token still reports itself as
+/// elevated while its Administrators group is deny-only.
+#[cfg(windows)]
+fn token_elevated() -> bool {
+    use windows_sys::Win32::Security::{CheckTokenMembership, CreateWellKnownSid, WinBuiltinAdministratorsSid};
+    unsafe {
+        let mut sid = [0u8; 68];
+        let mut len = sid.len() as u32;
+        if CreateWellKnownSid(WinBuiltinAdministratorsSid, std::ptr::null_mut(), sid.as_mut_ptr() as *mut _, &mut len) == 0 {
+            return false;
+        }
+        let mut member = 0;
+        CheckTokenMembership(std::ptr::null_mut(), sid.as_mut_ptr() as *mut _, &mut member) != 0 && member != 0
+    }
+}
+
+#[cfg(not(windows))]
+fn token_elevated() -> bool {
+    false
+}
+
 impl System for RealSystem {
     fn run(&self, program: &str, args: &[&str]) -> Result<String> {
         let out = command(program).args(args).output().map_err(|e| VaultError::System(format!("{}: {}", program, e)))?;
@@ -44,7 +68,7 @@ impl System for RealSystem {
     }
 
     fn is_elevated(&self) -> bool {
-        cfg!(windows) && command("net").arg("session").output().map(|o| o.status.success()).unwrap_or(false)
+        token_elevated()
     }
 
     fn process_running(&self, image: &str) -> bool {

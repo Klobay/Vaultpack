@@ -126,9 +126,9 @@ Without NSIS the script still builds the portable executable and skips the insta
 
 - **`link.exe not found`:** install Visual Studio Build Tools with *Desktop development with C++*, then open a new terminal.
 - **Rust version errors:** run `rustup update stable`.
-- **The window is black or does not open:** start it with the software renderer:
+- **Renderer:** Vaultpack draws on the CPU by default, which opens faster and does not depend on the graphics driver. To try the GPU (Direct3D) renderer instead:
   ```powershell
-  $env:SLINT_BACKEND = "winit-software"; .\target\release\vaultpack.exe
+  $env:VAULTPACK_RENDERER = "skia"; .\target\release\vaultpack.exe
   ```
 - **Linker errors about long paths:** clone into a short folder such as `C:\src\vaultpack`, or set `$env:CARGO_TARGET_DIR = "C:\vpt"` before building.
 

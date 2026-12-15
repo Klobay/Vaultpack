@@ -305,3 +305,12 @@ fn zen_and_firefox_detected() {
     assert!(found.iter().any(|b| b.browser == "Firefox"));
     assert!(found.iter().find(|b| b.browser == "Zen").unwrap().paths().len() == 1);
 }
+
+/// The token check must give the same answer as the `net session` probe it replaced.
+#[cfg(windows)]
+#[test]
+fn elevation_matches_net_session() {
+    use crate::sys::{RealSystem, System};
+    let net = std::process::Command::new("net").arg("session").output().map(|o| o.status.success()).unwrap_or(false);
+    assert_eq!(RealSystem.is_elevated(), net);
+}

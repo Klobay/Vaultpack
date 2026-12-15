@@ -1,8 +1,6 @@
 import { Palette } from "std-widgets.slint";
 
-// Design tokens: graphite ground, vault-stone panels, one brass accent kept for data and focus.
-// Surfaces are flat (no gradients, no rims, no resting shadows). Every colour that carries words
-// reaches 4.5:1 on the surface it sits on.
+// Design tokens for the 2026 redesign: neutral graphite surfaces, one brass accent.
 export global Theme {
     in-out property <bool> glass: false;
     in-out property <bool> rtl: false;
@@ -10,96 +8,65 @@ export global Theme {
     in-out property <bool> system-dark: true;
     // 1 = animate, 0 = instant. Rust sets 0 when Windows "Animation effects" is off.
     in-out property <float> motion: 1.0;
-    // One shared feedback pair: hover 120ms, state changes 180ms, page travel 240ms, all ease-out.
-    out property <duration> d-fast: motion * 120ms;
-    out property <duration> d-med: motion * 180ms;
-    out property <duration> d-page: motion * 240ms;
+    out property <duration> d-fast: motion * 160ms;
+    out property <duration> d-med: motion * 280ms;
+    out property <duration> d-page: motion * 380ms;
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
 
-    // Ground: the window. Only the ground turns translucent under Mica/acrylic.
-    out property <color> ground: dark ? #141415 : #ffffff;
-    out property <color> window-bg: glass ? (dark ? #141415cc : #ffffffcc) : ground;
-    // Vault-stone panels: one warm step off the ground (the screen's face).
-    out property <color> surface: dark ? #1b1a18 : #f6f5f1;
-    out property <color> surface-hover: dark ? #22211f : #efede8;
-    // White inner cards inside a stone panel, one layer deep.
-    out property <color> raised: dark ? #232220 : #ffffff;
-    // Neutral selected / hover pill (tabs, selected rows, count chips).
-    out property <color> active: dark ? #2a2926 : #efede8;
-    out property <color> border: dark ? #2c2b28 : #e7e5df;
-    out property <color> rule: dark ? #22211f : #f0eee9;
-    out property <color> control: dark ? #45433f : #d6d3cc;
-    out property <color> text: dark ? #ededeb : #1c1b19;
-    out property <color> sub: dark ? #c3c1bb : #4d4b47;
-    out property <color> muted: dark ? #a8a6a0 : #62605b;
-    // Brass: fills only. accent-ink is the brass that may carry words.
+    out property <color> window-bg: glass ? (dark ? #141415cc : #fafafacc) : (dark ? #141415 : #fafafa);
+    out property <color> card: dark ? #19191b : #ffffff;
+    out property <color> raised: dark ? #232325 : #ececee;
+    out property <color> card-hover: dark ? #2b2b2e : #e4e4e7;
+    out property <color> field-bg: dark ? #141415 : #fafafa;
+    out property <color> border: dark ? #ededed14 : #1717171a;
+    out property <color> border-strong: dark ? #ededed33 : #17171733;
+    out property <color> text: dark ? #ededed : #171717;
+    out property <color> sub: dark ? #a1a1a6 : #525252;
+    out property <color> muted: dark ? #85858b : #6b6b6b;
     out property <color> accent: dark ? #d9b24c : #c99a2a;
-    out property <color> accent-ink: dark ? #d9b24c : #7d5f12;
-    out property <color> accent-soft: dark ? #d9b24c1f : #c99a2a1a;
+    out property <color> accent-soft: dark ? #d9b24c26 : #c99a2a26;
     out property <color> on-accent: #1a1405;
-    // Primary: near-black on light, inverted on dark.
-    out property <color> primary: dark ? #ededeb : #1c1b19;
-    out property <color> primary-hover: dark ? #ffffff : #34322e;
-    out property <color> primary-press: dark ? #d8d6d0 : #46443f;
+    out property <color> primary: dark ? #ededed : #171717;
+    out property <color> primary-hover: dark ? #ffffff : #2e2e2e;
     out property <color> on-primary: dark ? #141415 : #ffffff;
-    out property <color> disabled: dark ? #2c2b28 : #e7e5df;
-    out property <color> on-disabled: dark ? #7a7873 : #8a8780;
-    // Status: ink for words, pale pairs for pills and banners.
-    out property <color> positive: dark ? #4cc38a : #247b50;
-    out property <color> warning: dark ? #f5a35c : #92400e;
-    out property <color> negative: dark ? #f0646a : #b42318;
-    out property <color> pill-positive-bg: dark ? #172a1d : #dcfae5;
-    out property <color> pill-positive-ink: dark ? #4cc38a : #04250e;
-    out property <color> pill-negative-bg: dark ? #2c1a1c : #fdecea;
-    out property <color> pill-negative-ink: dark ? #f0646a : #7a1d14;
-    out property <color> pill-warning-bg: dark ? #2a2114 : #fffbeb;
-    out property <color> pill-warning-line: dark ? #4a3a1c : #fde68a;
-    out property <color> pill-warning-ink: dark ? #f5a35c : #92400e;
-    out property <color> pill-neutral-bg: dark ? #2a2926 : #efede8;
-    out property <color> pill-neutral-ink: dark ? #c9c7c1 : #3d3b37;
+    out property <color> disabled: dark ? #3a3a3c : #c7c7cc;
+    out property <color> green: dark ? #4cc38a : #16a34a;
+    out property <color> amber: #f0703c;
+    out property <color> red: dark ? #e5484d : #dc2626;
     out property <color> scrim: dark ? #000000b0 : #17171766;
-    out property <color> shadow: dark ? #00000066 : #0000002e;
     out property <color> close-hover: #e5484d;
-
-    // Older names, now flat aliases of the tokens above, so every screen reads one system.
-    out property <color> card: surface;
-    out property <color> card-hover: surface-hover;
-    out property <color> field-bg: raised;
-    out property <color> border-strong: control;
-    out property <color> green: positive;
-    out property <color> amber: warning;
-    out property <color> red: negative;
-    out property <brush> card-fill: surface;
-    out property <brush> card-rim: border;
-    out property <brush> raised-fill: raised;
-    out property <brush> raised-hover-fill: surface;
-    out property <brush> raised-rim: control;
-    out property <brush> primary-fill: primary;
-    out property <brush> primary-hover-fill: primary-hover;
-    out property <brush> accent-fill: accent;
-
     // Nunito has no Arabic glyphs; Segoe UI ships with Windows and carries a full Arabic set.
     out property <string> font: rtl ? "Segoe UI" : "Nunito";
-    // Figures and paths: monospaced, so sizes and counts never jitter.
-    out property <string> mono: "Consolas";
+
+    // Gloss: a faint top-lit fill and a brighter top rim on surfaces and controls.
+    // Cards and fields stay opaque; nothing here is a shadow or glow.
+    out property <brush> card-fill: dark ? @linear-gradient(180deg, #1c1c1f 0%, #18181a 100%) : @linear-gradient(180deg, #ffffff 0%, #fbfbfc 100%);
+    out property <brush> card-rim: dark ? @linear-gradient(180deg, #ffffff1c 0%, #ffffff0a 100%) : @linear-gradient(180deg, #17171714 0%, #1717171f 100%);
+    out property <brush> raised-fill: dark ? @linear-gradient(180deg, #2a2a2d 0%, #212123 100%) : @linear-gradient(180deg, #f6f6f7 0%, #e9e9ec 100%);
+    out property <brush> raised-hover-fill: dark ? @linear-gradient(180deg, #333337 0%, #29292c 100%) : @linear-gradient(180deg, #eeeef0 0%, #e1e1e5 100%);
+    out property <brush> raised-rim: dark ? @linear-gradient(180deg, #ffffff24 0%, #ffffff0d 100%) : @linear-gradient(180deg, #17171712 0%, #17171724 100%);
+    out property <brush> primary-fill: dark ? @linear-gradient(180deg, #fafafa 0%, #e2e2e4 100%) : @linear-gradient(180deg, #2c2c2e 0%, #141415 100%);
+    out property <brush> primary-hover-fill: dark ? @linear-gradient(180deg, #ffffff 0%, #ececee 100%) : @linear-gradient(180deg, #3a3a3d 0%, #222224 100%);
+    out property <brush> accent-fill: dark ? @linear-gradient(180deg, #e4c063 0%, #d2a940 100%) : @linear-gradient(180deg, #d6a93a 0%, #c2931f 100%);
 
     out property <TextHorizontalAlignment> start: rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
 
+    // Storage bar: the first item carries the accent, the rest step through neutrals.
     public pure function snap(v: length) -> length {
         Math.round(v / 1px) * 1px
     }
 
-    // Pack manifest strip: the first group carries the brass, the rest step through warm greys.
     public pure function seg(i: int) -> color {
-        i == 0 ? accent : i == 1 ? (dark ? #8a8883 : #8c8a84) : i == 2 ? (dark ? #5e5c58 : #c4c1ba) : (dark ? #46443f : #dcd9d2)
+        i == 0 ? accent : i == 1 ? muted : i == 2 ? muted.with-alpha(0.6) : muted.with-alpha(0.35)
     }
 }
 
-// Motion curves. Both are a plain strong ease-out with no overshoot, so moving parts never leave
-// their container. Kept apart from Theme because easing properties cannot be exposed to Rust.
+// Motion curves for controls and page travel.
+// Kept apart from Theme because easing properties cannot be exposed to Rust.
 export global Ease {
-    out property <easing> bounce: cubic-bezier(0.2, 0, 0, 1);
-    out property <easing> page: cubic-bezier(0.2, 0, 0, 1);
+    // Quick start, soft landing, no overshoot: moving parts never leave their container.
+    out property <easing> bounce: cubic-bezier(0.22, 1, 0.36, 1);
+    out property <easing> page: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 export global Icons {
