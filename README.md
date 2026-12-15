@@ -1,175 +1,162 @@
 <div align="center">
 
-# 🛡️ Vaultpack
+<img src="docs/assets/logo.png" width="72" height="72" alt="Vaultpack logo">
 
-**Back up your files and system extras into one secure archive, and restore them to their original paths on a fresh Windows install.**
+# Vaultpack
 
-![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4)
-![Language](https://img.shields.io/badge/language-Rust-DEA584)
-![UI](https://img.shields.io/badge/UI-Slint-2F7DF6)
-![License](https://img.shields.io/badge/license-MIT-green)
+**Pack your files, browser profiles, Wi-Fi networks and program list into one archive.<br>Restore them to the right places after you reinstall Windows.**
+
+[![Download](https://img.shields.io/github/v/release/OWNER/REPO?label=download&color=d9b24c)](../../releases/latest)
+![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-1f1f22)
+![Rust](https://img.shields.io/badge/built%20with-Rust-1f1f22)
+![License: MIT](https://img.shields.io/badge/license-MIT-1f1f22)
+
+[Download](../../releases/latest) · [Website](https://OWNER.github.io/REPO/) · [Build from source](#build-from-source)
+
+<br>
+
+<img src="docs/assets/app-backup.png" width="820" alt="Vaultpack Backup page with three selected folders, a storage bar and the Start backup button">
 
 </div>
 
----
+## Why Vaultpack
 
-## Overview
+Reinstalling Windows means hunting down your documents, re-adding Wi-Fi passwords, signing back into browsers and remembering which programs you had. Vaultpack gathers all of that into a single `.vpk` file. On the fresh install you open that file, choose what to bring back, and Vaultpack puts every file where it belongs, even if your user name or drive letters changed.
 
-Vaultpack is a native Windows desktop app written 100% in Rust. It packs the files and folders you choose, plus things like browser profiles, saved Wi-Fi networks and your installed-programs list, into a single `.vpk` archive. On a new PC you open that archive and restore everything to where it came from, even if your username or drive letters changed.
+- **One file.** Everything lands in one `.vpk` archive you can keep on a USB drive or in the cloud.
+- **Verified.** Each file is hashed when it is packed and checked again when it is restored.
+- **Optional encryption.** Add a password and the contents and file names are encrypted. Leave it empty and nothing is.
+- **Native and fast.** A single Rust executable with no runtime to install. Big backups stream in chunks and never load into memory.
+
+## How it works
+
+| 1. Pick | 2. Pack | 3. Restore |
+|---|---|---|
+| Drop files and folders on the window, then switch on browser profiles, Wi-Fi networks or installed programs. | Choose a compression level and an optional password. Vaultpack writes the archive and verifies it before it is renamed into place. | On the new PC, open the `.vpk`, tick what you want back, remap drives if needed, and restore. Every file is hash-checked. |
+
+<table>
+  <tr>
+    <td><img src="docs/assets/app-restore.png" alt="Restore page showing the archive tree, drive remap from D: to E: and the Restore button"></td>
+    <td><img src="docs/assets/app-arabic.png" alt="Backup page in Arabic with a mirrored right-to-left layout in the light theme"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Restore with drive remapping</sub></td>
+    <td align="center"><sub>Arabic, right to left, light theme</sub></td>
+  </tr>
+</table>
 
 ## Features
 
 ### Backup
-- Drag & drop, click-to-browse, or native file/folder pickers
-- Exclude rules (`*.tmp`, `node_modules`, cache folders) with one-click presets
-- Reusable backup profiles (save and load your selection)
-- Pre-scan with total size, file count, free-space check, unreadable-path warnings, and a warning when the destination is on the same drive as the source
-- Locked files are read through Volume Shadow Copy when running as administrator, otherwise skipped and reported
-- Automatic verification pass after the archive is written
-- Writes to a temporary file and renames on success, so a failed backup never leaves a broken archive
+- Drag and drop, or add files and folders with the native pickers
+- Live total size, file count and a storage bar showing each item's share
+- Checks before you start: free space at the destination, whether it is on the same drive as your files, and how locked files will be read
+- Locked files are read through Volume Shadow Copy when running as administrator
+- Reusable profiles: save a selection and load it next time
+- Written to a temporary file and renamed only after verification passes, so a failed backup never leaves a broken archive
 
-### Special presets
-| Preset | What it saves | Restore |
+### Extras
+| Preset | What it saves | On restore |
 |---|---|---|
-| **Browser profiles** | Chrome, Edge, Brave, Opera, Vivaldi, Firefox, Zen, LibreWolf, Waterfox: bookmarks, preferences, extensions, history (Firefox-based browsers like Zen: full profile). You pick which profiles. | Files go back to their original profile folders |
-| **Wi-Fi networks** | All saved profiles with keys via `netsh wlan export` | Re-added with `netsh wlan add profile` |
-| **Installed programs** | Registry uninstall entries plus `winget` matches (name, version, publisher, winget ID) | Checklist; matched programs install via `winget`, the rest become an exportable manual-reinstall list (CSV/TXT) |
+| **Browser profiles** | Chrome, Edge, Brave, Vivaldi, Opera, Opera GX, Firefox and Zen: bookmarks, preferences, extensions and history. You choose which profiles. | Copied back into the original profile folders |
+| **Wi-Fi networks** | Every saved network with its key, using `netsh wlan export` | Re-added with `netsh wlan add profile` |
+| **Installed programs** | Registry uninstall entries matched against `winget` | Matched programs reinstall through `winget`; the rest go to a list you can export |
 
-> Chromium saved passwords and cookies only decrypt on the original Windows account. Wi-Fi keys are stored in clear text, so set a password when using that preset.
+> [!NOTE]
+> Chromium saved passwords and cookies only decrypt on the original Windows account. Wi-Fi keys are stored as plain text inside the archive, so set a password when you include them.
 
 ### Restore
-- Open a `.vpk` by dialog, drag & drop, or double-click
-- Lazy tree with tri-state checkboxes, per-node sizes, search, Select All / Deselect All / Invert / Expand all / Collapse all
-- Path tokens (`%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, `%PROGRAMDATA%`) and drive letters are resolved for the current machine, with optional drive remapping or restoring to a different root
-- Conflict policies: overwrite, skip, keep both, overwrite only if older
+- Archive tree with tri-state checkboxes, sizes, search, select all, deselect all and invert
+- Paths such as `%USERPROFILE%` and `%APPDATA%` resolve for the current user automatically
+- Restore to the original paths or to another folder, and remap drive letters (for example `D:` to `E:`)
+- When a file already exists: keep both, overwrite, skip, or overwrite only if older
 - Timestamps, attributes and empty folders are restored
-- Protected locations (Program Files, Windows, other users) are detected, with an option to relaunch as administrator
-- Every restored file is hash-checked; final summary of restored, skipped and failed items with reasons, and an exportable log
+- Protected locations are detected, with a one-click relaunch as administrator
+- A summary of restored, skipped and failed files, with an exportable log
 
 ### Interface
-- Frameless Fluent-style window with Mica/acrylic backdrop (solid colour fallback)
-- Dark and light themes that follow the system
-- English and Arabic, with RTL layout
-- Progress overlay with overall and per-file bars, speed, ETA, pause and cancel; all work runs on background threads so the UI never blocks
+- Frameless window with dark, light and system themes
+- English and Arabic, with a fully mirrored right-to-left layout
+- Progress screen with speed, time left, file count, pause and cancel; all work runs off the UI thread
+
+## Download
+
+Get the latest release from the [Releases page](../../releases/latest):
+
+| File | Use it when |
+|---|---|
+| `Vaultpack-Setup.exe` | You want a Start menu entry and `.vpk` files that open with a double-click |
+| `Vaultpack-Portable.exe` | You want a single executable with nothing to install |
+
+Requires Windows 10 or 11, 64-bit.
 
 ## The `.vpk` format
 
 | Part | Details |
 |---|---|
-| Layout | Magic bytes + version, header, chunked data, manifest, footer index |
-| Chunking | Files streamed in 4 MiB chunks, so huge backups never load into RAM |
-| Compression | zstd (Fast / Recommended / Maximum) |
-| Integrity | BLAKE3 hash per file |
-| Encryption (optional) | Argon2id key derivation + XChaCha20-Poly1305 per chunk. The manifest is encrypted too, so file names are hidden. No password means no encryption. |
-| Manifest | Original path, type (file / dir / symlink / junction), size, timestamps, attributes, hash, chunk offsets |
-
-## Download
-
-Grab the latest build from the [Releases](../../releases) page:
-- `Vaultpack-Setup.exe`: installer (registers the `.vpk` extension and icon)
-- `Vaultpack-Portable.exe`: single exe, no install
+| Layout | Magic bytes and version, header, chunked data, manifest, footer index |
+| Chunking | Files are streamed in 4 MiB chunks |
+| Compression | zstd, with Fast, Default and Maximum levels |
+| Integrity | BLAKE3 hash for every file |
+| Encryption | Optional. Argon2id key derivation and XChaCha20-Poly1305 per chunk. The manifest is encrypted too, so file names stay hidden. |
+| Manifest | Original path, type (file, folder, symlink, junction), size, timestamps, attributes, hash and chunk offsets |
 
 ## Build from source
 
-Follow these steps to build your own copy of Vaultpack on Windows.
+**Requirements:** [Rust](https://rustup.rs) stable 1.95 or newer with the MSVC toolchain, and [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the *Desktop development with C++* workload. [NSIS](https://nsis.sourceforge.io) is only needed for the installer.
 
-### 1. Install the requirements
-
-| Tool | Why | Where to get it |
-|---|---|---|
-| **Git** | to clone the repo | https://git-scm.com/download/win |
-| **Rust** (stable **1.95 or newer**, MSVC toolchain) | to compile the app | https://rustup.rs (download and run `rustup-init.exe`, choose the default install) |
-| **Visual Studio Build Tools** with the **"Desktop development with C++"** workload | the linker and Windows SDK Rust needs | https://visualstudio.microsoft.com/visual-cpp-build-tools/ (rustup will offer to install it) |
-| **NSIS** (optional) | only for building the installer | https://nsis.sourceforge.io |
-
-After installing Rust, close and reopen your terminal, then check it:
-
-```cmd
-rustc --version
-cargo --version
-```
-
-If `rustc` shows a version older than 1.95, update it:
-
-```cmd
-rustup update stable
-```
-
-### 2. Clone the repo
-
-```cmd
-git clone https://github.com/<your-username>/vaultpack.git
-```
-
-### 3. Open the project folder in a terminal
-
-Go into the folder that contains `Cargo.toml`:
-
-```cmd
-cd vaultpack
-```
-
-Tip: you can also open the folder in File Explorer, click the address bar, type `cmd` and press Enter.
-
-### 4. Build
-
-```cmd
+```powershell
+git clone https://github.com/OWNER/REPO.git
+cd REPO
 cargo build --release
 ```
 
-The first build takes several minutes because it downloads and compiles all dependencies. Later builds are much faster.
+The app is written to `target\release\vaultpack.exe`. The first build downloads and compiles dependencies, so it takes a few minutes.
 
-When it finishes, your own version of the app is here:
-
-```
-target\release\vaultpack.exe
-```
-
-Run it directly or copy it anywhere. It is a single, self-contained exe.
-
-### 5. (Optional) Build the portable exe and installer
-
-With NSIS installed, run this from the project folder:
+To build the portable executable and the installer into `dist\`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Output in the `dist\` folder:
-- `Vaultpack-Portable.exe`: single exe, no install
-- `Vaultpack-Setup.exe`: installer (needs NSIS)
+Without NSIS the script still builds the portable executable and skips the installer.
 
-If NSIS is not installed, the script still builds the portable exe and skips the installer.
+<details>
+<summary><b>Troubleshooting</b></summary>
 
-### Troubleshooting
-
-- **`link.exe not found` or similar linker errors:** install Visual Studio Build Tools with the "Desktop development with C++" workload, then reopen the terminal.
+- **`link.exe not found`:** install Visual Studio Build Tools with *Desktop development with C++*, then open a new terminal.
 - **Rust version errors:** run `rustup update stable`.
-- **The window doesn't open or is black (no OpenGL):**
+- **The window is black or does not open:** start it with the software renderer:
   ```powershell
-  $env:SLINT_BACKEND = "winit-software"
-  .\target\release\vaultpack.exe
+  $env:SLINT_BACKEND = "winit-software"; .\target\release\vaultpack.exe
   ```
-- **PowerShell blocks `build.ps1`:** use the `-ExecutionPolicy Bypass` command shown above.
+- **Linker errors about long paths:** clone into a short folder such as `C:\src\vaultpack`, or set `$env:CARGO_TARGET_DIR = "C:\vpt"` before building.
 
-## Tests
+</details>
+
+### Tests
 
 ```powershell
 cargo test -p vaultpack-core
 ```
 
-Covers round-trips (encrypted and unencrypted), wrong password, corrupted archives, conflict policies, path tokenising and drive remapping, protected-location detection, long paths, unicode names, symlinks, and mocked Wi-Fi / program / browser presets.
+The core tests cover encrypted and plain round trips, wrong passwords, corrupted archives, conflict policies, path tokens and drive remapping, protected locations, long and Unicode paths, symlinks, and mocked browser, Wi-Fi and program presets.
 
-## Project structure
+## Project layout
 
 ```
-vaultpack/
-├─ crates/
-│  ├─ vaultpack-core/   archive format, crypto, chunk pipeline, presets, restore
-│  └─ vaultpack-app/    Slint UI and app wiring
-├─ installer/           NSIS script
-└─ build.ps1            release + portable + installer build
+crates/
+  vaultpack-core/   archive format, encryption, backup and restore pipelines, presets
+  vaultpack-app/    Slint interface and app wiring
+    ui/             theme, widgets, pages and window
+docs/               project website (GitHub Pages)
+installer/          NSIS script
+build.ps1           release, portable and installer build
 ```
+
+## Website
+
+The project site lives in [`docs/`](docs/). To publish it, open **Settings → Pages** in this repository and choose *Deploy from a branch*, branch `main`, folder `/docs`. The site finds this repository's download and source links on its own.
 
 ## Known limitations
 
@@ -179,4 +166,4 @@ vaultpack/
 
 ## License
 
-MIT. See `LICENSE`.
+[MIT](LICENSE)

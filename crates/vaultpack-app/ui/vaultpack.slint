@@ -1,5 +1,6 @@
+import "../assets/fonts/Nunito-Regular.ttf";
+import "../assets/fonts/Nunito-SemiBold.ttf";
 import "../assets/fonts/Nunito-Bold.ttf";
-import "../assets/fonts/Nunito-ExtraBold.ttf";
 import { Palette } from "std-widgets.slint";
 import { Theme, Icons, Ease } from "theme.slint";
 import { Icon, IconButton, Grip } from "widgets.slint";
@@ -9,17 +10,19 @@ import { BackupPage, RestorePage, SettingsPage, ProgressView, SummaryDialog } fr
 export { App, Tr, ItemRow, TreeRow, BrowserRow, LegendRow, StatusLine } from "state.slint";
 export { Theme } from "theme.slint";
 
+// Tab: 32px pill, 16px outline icon + 14/600 label, 12px side padding. The active fill is drawn
+// once by the shell and slides between tabs, so a tab only draws its own hover.
 component Tab inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     in property <bool> active;
     callback clicked;
-    height: 48px;
-    border-radius: 14px;
-    background: !active && ta.has-hover ? Theme.card-hover : transparent;
-    preferred-width: Math.ceil(row.preferred-width / 4px) * 4px;
-    transform-scale: ta.pressed ? 0.95 : 1.0;
-    animate background { duration: Theme.d-fast; }
+    height: 32px;
+    border-radius: 16px;
+    background: !active && ta.has-hover ? Theme.surface-hover : transparent;
+    preferred-width: row.preferred-width;
+    transform-scale: ta.pressed ? 0.97 : 1.0;
+    animate background { duration: Theme.d-fast; easing: ease-out; }
     animate transform-scale { duration: Theme.d-fast; easing: Ease.bounce; }
     accessible-role: tab;
     accessible-label: root.text;
@@ -27,27 +30,41 @@ component Tab inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     row := HorizontalLayout {
         alignment: center;
-        spacing: 10px;
-        padding-left: 28px;
-        padding-right: 28px;
-        VerticalLayout { alignment: center; Icon { source: root.icon; size: 20px; tint: active ? Theme.text : Theme.sub; animate tint { duration: Theme.d-fast; } } }
-        Text { text: root.text; color: active ? Theme.text : Theme.sub; font-size: 17px; font-weight: 800; vertical-alignment: center; animate color { duration: Theme.d-fast; } }
+        spacing: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+        VerticalLayout { alignment: center; Icon { source: root.icon; size: 16px; tint: active || ta.has-hover ? Theme.text : Theme.muted; animate tint { duration: Theme.d-fast; } } }
+        Text { text: root.text; color: active || ta.has-hover ? Theme.text : Theme.muted; font-size: 14px; font-weight: 600; vertical-alignment: center; animate color { duration: Theme.d-fast; } }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            reject
+        }
+    }
+    Rectangle {
+        x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
+        border-radius: 19px;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+    }
 }
 
+// Window control: 46 x 48, transparent until hovered; close turns red with a white glyph.
 component WinButton inherits Rectangle {
     in property <image> icon;
     in property <bool> danger;
     in property <string> label;
     callback clicked;
     width: 46px;
-    background: ta.has-hover ? (danger ? Theme.close-hover : Theme.card-hover) : transparent;
+    height: 48px;
+    background: ta.pressed ? (danger ? Theme.close-hover.darker(0.15) : Theme.active) : ta.has-hover ? (danger ? Theme.close-hover : Theme.surface-hover) : transparent;
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
-    animate background { duration: Theme.d-fast; }
-    Icon { source: icon; size: 16px; transform-scale: ta.pressed ? 0.85 : 1.0; animate transform-scale { duration: Theme.d-fast; easing: Ease.bounce; } tint: ta.has-hover && danger ? white : Theme.text; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+    animate background { duration: Theme.d-fast; easing: ease-out; }
+    Icon { source: icon; size: 16px; tint: ta.has-hover && danger ? white : Theme.text; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
     ta := TouchArea { clicked => { root.clicked(); } }
 }
 
@@ -60,24 +77,23 @@ export component VaultpackWindow inherits Window {
     min-width: 960px;
     min-height: 640px;
     default-font-family: Theme.font;
-    default-font-weight: 700;
+    default-font-weight: 400;
     icon: @image-url("../assets/vaultpack.png");
     in-out property <int> mode: App.theme-index;
     // 0 = System (follow Windows), 1 = Dark, 2 = Light. Resolved to a real dark/light value so
-    // our colours and the built-in widgets (combo boxes, scroll bars) always agree.
+    // our colours and the built-in widgets (scroll bars) always agree.
     property <bool> system-dark: Theme.system-dark;
     function apply-mode() {
         Palette.color-scheme = mode == 1 ? ColorScheme.dark : mode == 2 ? ColorScheme.light : (system-dark ? ColorScheme.dark : ColorScheme.light);
     }
+    // Page travel: pages sit side by side and slide 240ms with a plain ease-out.
     property <float> pos: App.page;
-    // Last Backup/Restore tab, so the pill shrinks in place when Settings opens.
-    property <int> page: App.page;
-    property <int> last-tab: 0;
-    changed page => { if page != 2 { last-tab = page; } }
     animate pos { duration: Theme.d-page; easing: Ease.page; }
     init => { apply-mode(); }
     changed mode => { apply-mode(); }
     changed system-dark => { apply-mode(); }
+
+    property <length> bar-h: 48px;
 
     Rectangle {
         border-radius: App.maximized || Theme.dwm-round ? 0px : 12px;
@@ -86,9 +102,9 @@ export component VaultpackWindow inherits Window {
         border-width: Theme.dwm-round ? 0px : 1px;
         border-color: Theme.border;
 
-        // Top bar: logo, centred Backup / Restore tabs, settings and window controls.
-        Rectangle {
-            height: 72px;
+        // Title bar: mark and name, the tab group, a drag region, and the window controls.
+        bar := Rectangle {
+            height: root.bar-h;
             y: 0px;
             TouchArea {
                 pointer-event(e) => {
@@ -96,72 +112,73 @@ export component VaultpackWindow inherits Window {
                 }
                 double-clicked => { App.toggle-maximize(); }
             }
-            HorizontalLayout {
-                x: Theme.rtl ? parent.width - self.width - 24px : 24px;
-                width: 200px;
-                spacing: 10px;
-                alignment: Theme.rtl ? end : start;
-                VerticalLayout { alignment: center; Image { source: @image-url("../assets/vaultpack.png"); width: 28px; height: 28px; image-fit: contain; } }
-                Text { text: "Vaultpack"; color: Theme.text; font-family: "Nunito"; font-size: 19px; font-weight: 800; vertical-alignment: center; }
+            brand := HorizontalLayout {
+                x: Theme.rtl ? parent.width - self.width - 16px : 16px;
+                width: self.preferred-width;
+                height: parent.height;
+                spacing: 8px;
+                if Theme.rtl: Text { text: "Vaultpack"; color: Theme.text; font-family: "Nunito"; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+                VerticalLayout { alignment: center; Icon { source: Icons.shield; size: 18px; tint: Theme.accent; } }
+                if !Theme.rtl: Text { text: "Vaultpack"; color: Theme.text; font-family: "Nunito"; font-size: 14px; font-weight: 700; vertical-alignment: center; }
             }
-            Rectangle {
-                x: Theme.snap((parent.width - self.width) / 2);
-                y: 12px;
-                width: t1.preferred-width + t2.preferred-width + 12px;
-                height: 56px;
-                border-radius: 18px;
-                background: Theme.card-fill;
-                border-width: 1px;
-                border-color: Theme.card-rim;
-                // The pill glides without overshoot and the bar clips, so it never leaves the bar.
-                clip: true;
+            // Tab group: Backup, Restore, then Settings. One neutral pill with a 2px brass
+            // underline slides to the active destination; it is clipped to the group.
+            tabs := Rectangle {
+                property <length> w1: t1.preferred-width;
+                property <length> w2: t2.preferred-width;
+                property <length> gap: 4px;
+                width: w1 + gap + w2 + gap + 32px;
+                height: 32px;
+                y: (parent.height - self.height) / 2;
+                x: Theme.rtl ? parent.width - 16px - brand.width - 24px - self.width : 16px + brand.width + 24px;
+                // Start x of each destination along the reading direction.
+                property <length> x1: Theme.rtl ? self.width - w1 : 0px;
+                property <length> x2: Theme.rtl ? self.width - w1 - gap - w2 : w1 + gap;
+                property <length> x3: Theme.rtl ? 0px : w1 + gap + w2 + gap;
                 Rectangle {
-                    y: 4px;
-                    height: 48px;
-                    border-radius: 14px;
-                    background: Theme.raised-fill;
-                    border-width: 1px;
-                    border-color: Theme.raised-rim;
-                    // Springs to the active tab; on Settings it stays put and shrinks to nothing.
-                    x: root.last-tab == 1 ? t2.x : t1.x;
-                    width: root.last-tab == 1 ? t2.width : t1.width;
-                    transform-scale: App.page == 2 ? 0.001 : 1.0;
+                    x: App.page == 0 ? parent.x1 : App.page == 1 ? parent.x2 : parent.x3;
+                    width: App.page == 0 ? parent.w1 : App.page == 1 ? parent.w2 : 32px;
+                    height: 32px;
+                    border-radius: 16px;
+                    background: Theme.active;
                     animate x, width { duration: Theme.d-med; easing: Ease.bounce; }
-                    animate transform-scale { duration: Theme.d-med; easing: Ease.bounce; }
+                    Rectangle {
+                        x: 12px;
+                        y: parent.height - 2px;
+                        width: Math.max(0px, parent.width - 24px);
+                        height: 2px;
+                        border-radius: 1px;
+                        background: Theme.accent;
+                    }
                 }
-                t1 := Tab { x: Theme.rtl ? 8px + t2.preferred-width : 4px; y: 4px; width: self.preferred-width; text: Tr.backup; icon: Icons.upload; active: App.page == 0; clicked => { App.page = 0; } }
-                t2 := Tab { x: Theme.rtl ? 4px : 8px + t1.preferred-width; y: 4px; width: self.preferred-width; text: Tr.restore; icon: Icons.download; active: App.page == 1; clicked => { App.page = 1; } }
+                t1 := Tab { x: parent.x1; width: parent.w1; text: Tr.backup; icon: Icons.upload; active: App.page == 0; clicked => { App.page = 0; } }
+                t2 := Tab { x: parent.x2; width: parent.w2; text: Tr.restore; icon: Icons.download; active: App.page == 1; clicked => { App.page = 1; } }
+                IconButton { x: parent.x3; icon: Icons.settings; label: Tr.settings; tint: App.page == 2 ? Theme.text : Theme.muted; ring: false; clicked => { App.page = 2; } }
             }
             if !Theme.rtl: HorizontalLayout {
-                x: Theme.snap(parent.width - self.width);
-                width: 198px;
-                height: 40px;
-                alignment: end;
-                IconButton { icon: Icons.settings; label: Tr.settings; boxed: true; ring: App.page == 2; tint: Theme.text; width: 40px; height: 40px; clicked => { App.page = 2; } }
-                Rectangle { width: 20px; }
+                x: parent.width - self.width;
+                width: self.preferred-width;
+                height: parent.height;
                 WinButton { icon: Icons.minus; label: "Minimize"; clicked => { App.minimize(); } }
                 WinButton { icon: Icons.square; label: "Maximize"; clicked => { App.toggle-maximize(); } }
                 WinButton { icon: Icons.x; label: "Close"; danger: true; clicked => { App.close-window(); } }
             }
             if Theme.rtl: HorizontalLayout {
                 x: 0px;
-                width: 198px;
-                height: 40px;
-                alignment: start;
+                width: self.preferred-width;
+                height: parent.height;
                 WinButton { icon: Icons.x; label: "Close"; danger: true; clicked => { App.close-window(); } }
                 WinButton { icon: Icons.square; label: "Maximize"; clicked => { App.toggle-maximize(); } }
                 WinButton { icon: Icons.minus; label: "Minimize"; clicked => { App.minimize(); } }
-                Rectangle { width: 20px; }
-                IconButton { icon: Icons.settings; label: Tr.settings; boxed: true; ring: App.page == 2; tint: Theme.text; width: 40px; height: 40px; clicked => { App.page = 2; } }
             }
         }
+        Rectangle { y: root.bar-h; height: 1px; background: Theme.border; }
 
         Rectangle {
-            y: 72px;
-            height: parent.height - 72px;
+            y: root.bar-h + 1px;
+            height: parent.height - root.bar-h - 1px;
             clip: true;
-            // Pages sit side by side and slide with a small overshoot, so a tab change
-            // reads as moving between places. Direction flips in right-to-left mode.
+            // Pages sit side by side; a tab change slides between them. Direction flips in RTL.
             BackupPage { x: (0 - root.pos) * self.width * (Theme.rtl ? -1 : 1); }
             RestorePage { x: (1 - root.pos) * self.width * (Theme.rtl ? -1 : 1); }
             SettingsPage { x: (2 - root.pos) * self.width * (Theme.rtl ? -1 : 1); }

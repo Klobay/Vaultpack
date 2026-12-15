@@ -167,9 +167,9 @@ fn status_lines(app: &VaultpackWindow, st: &State, bytes: u64) -> Vec<StatusLine
     if let Some(d) = drive_of(&dest) {
         if let Some(free) = vp::fsmeta::free_space(Path::new(&format!("{}\\", d))) {
             if bytes > free {
-                out.push(line(l(app, &format!("Only {} free on {}", fmt_size(free), d), &format!("المتاح {} فقط على {}", fmt_size(free), d)), 2));
+                out.push(line(l(app, &format!("Only {} free on {}", fmt_size(free), d), &format!("المتاح \u{2066}{}\u{2069} فقط على \u{2066}{}\u{2069}", fmt_size(free), d)), 2));
             } else {
-                out.push(line(l(app, &format!("{} free on {}", fmt_size(free), d), &format!("{} متاحة على {}", fmt_size(free), d)), 0));
+                out.push(line(l(app, &format!("{} free on {}", fmt_size(free), d), &format!("\u{2066}{}\u{2069} متاحة على \u{2066}{}\u{2069}", fmt_size(free), d)), 0));
             }
         }
         if !st.items.is_empty() {
