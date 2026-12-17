@@ -11,7 +11,7 @@
 ![Rust](https://img.shields.io/badge/built%20with-Rust-1f1f22)
 ![License: MIT](https://img.shields.io/badge/license-MIT-1f1f22)
 
-[Download](../../releases/) · [Website](https://vaultpack.netlify.app/) · [Build from source](#build-from-source)
+[Download](https://github.com/Klobay/Vaultpack/releases/) · [Website](https://vaultpack.netlify.app/) · [Build from source](#build-from-source)
 
 <br>
 
