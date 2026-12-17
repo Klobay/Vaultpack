@@ -114,5 +114,19 @@ pub fn apply_tr(t: &crate::Tr<'_>, ar: bool) {
         set_pw_fair: "Fair", "مقبولة";
         set_pw_good: "Good", "جيدة";
         set_pw_strong: "Strong", "قوية";
+        set_updates: "Updates", "التحديثات";
+        set_check_updates: "Check for updates", "البحث عن تحديثات";
+        set_auto_updates: "Check automatically", "البحث تلقائيًا";
+        set_auto_updates_sub: "Look for a new version when Vaultpack opens", "البحث عن إصدار جديد عند فتح Vaultpack";
+        set_update_now: "Update", "تحديث";
+        set_later: "Later", "لاحقًا";
+        set_try_again: "Try again", "إعادة المحاولة";
+        set_updating_title: "Updating Vaultpack", "جارٍ تحديث Vaultpack";
+        set_update_failed_title: "Update didn't finish", "لم يكتمل التحديث";
+        set_stage_download: "Download", "التنزيل";
+        set_stage_verify: "Verify", "التحقق";
+        set_stage_install: "Install", "التثبيت";
+        set_stage_restart: "Restart", "إعادة التشغيل";
+        set_update_busy: "Finish the current job first", "أنهِ المهمة الحالية أولًا";
     }
 }

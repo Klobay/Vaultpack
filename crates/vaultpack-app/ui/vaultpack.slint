@@ -6,7 +6,7 @@ import { Palette } from "std-widgets.slint";
 import { Theme, Icons, Ease } from "theme.slint";
 import { Icon, IconButton, Grip } from "widgets.slint";
 import { App, Tr, ItemRow, TreeRow, BrowserRow, LegendRow, StatusLine } from "state.slint";
-import { BackupPage, RestorePage, SettingsPage, ProgressView } from "pages.slint";
+import { BackupPage, RestorePage, SettingsPage, ProgressView, UpdateView, UpdateToast } from "pages.slint";
 
 export { App, Tr, ItemRow, TreeRow, BrowserRow, LegendRow, StatusLine } from "state.slint";
 export { Theme } from "theme.slint";
@@ -176,6 +176,11 @@ export component VaultpackWindow inherits Window {
             // One opaque view carries a job from start to its summary, so the progress bar can
             // turn into the result mark without a second window popping over the page.
             if App.busy || App.summary-open: ProgressView { }
+            if App.update-toast && App.update-state < 4: UpdateToast {
+                x: Theme.rtl ? 24px : parent.width - self.width - 24px;
+                y: parent.height - self.height - 24px;
+            }
+            if App.update-state == 4 || App.update-state == 5: UpdateView { }
         }
 
         Grip { x: parent.width - 5px; width: 5px; y: 10px; height: parent.height - 20px; dir: 0; mouse-cursor: e-resize; resize(d) => { App.resize-window(d); } }

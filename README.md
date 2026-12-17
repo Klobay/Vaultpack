@@ -78,6 +78,7 @@ Reinstalling Windows means hunting down your documents, re-adding Wi-Fi password
 - Frameless window with dark, light and system themes
 - English and Arabic, with a fully mirrored right-to-left layout
 - Progress screen with speed, time left, file count, pause and cancel; all work runs off the UI thread
+- Updates itself: checks GitHub releases at start (can be turned off in Settings), downloads and verifies the new version, then restarts into it
 
 ## Download
 
@@ -141,6 +142,16 @@ cargo test -p vaultpack-core
 ```
 
 The core tests cover encrypted and plain round trips, wrong passwords, corrupted archives, conflict policies, path tokens and drive remapping, protected locations, long and Unicode paths, symlinks, and mocked browser, Wi-Fi and program presets.
+
+### Releasing an update
+
+The app offers an update when the latest GitHub release is newer than its own version.
+
+1. Raise `version` in the root `Cargo.toml` (for example `1.3.0` to `1.4.0`).
+2. Run `build.ps1`. It writes `Vaultpack-Setup.exe`, `Vaultpack-Portable.exe` and `SHA256SUMS.txt` to `dist\`.
+3. Create a GitHub release tagged `v` plus that version (`v1.4.0`) and attach all three files.
+
+Keep the file names: the app looks for them by name and refuses any download whose checksum is not in `SHA256SUMS.txt`. An installed copy runs the new installer silently (Windows asks for administrator permission once); a portable copy replaces its own exe. Both restart into the new version.
 
 ## Project layout
 

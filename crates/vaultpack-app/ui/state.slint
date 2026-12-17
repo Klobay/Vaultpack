@@ -116,6 +116,20 @@ export global Tr {
     in property <string> pw-fair: "Fair";
     in property <string> pw-good: "Good";
     in property <string> pw-strong: "Strong";
+    in property <string> updates: "Updates";
+    in property <string> check-updates: "Check for updates";
+    in property <string> auto-updates: "Check automatically";
+    in property <string> auto-updates-sub: "Look for a new version when Vaultpack opens";
+    in property <string> update-now: "Update";
+    in property <string> later: "Later";
+    in property <string> try-again: "Try again";
+    in property <string> updating-title: "Updating Vaultpack";
+    in property <string> update-failed-title: "Update didn't finish";
+    in property <string> stage-download: "Download";
+    in property <string> stage-verify: "Verify";
+    in property <string> stage-install: "Install";
+    in property <string> stage-restart: "Restart";
+    in property <string> update-busy: "Finish the current job first";
 }
 
 export global App {
@@ -208,6 +222,26 @@ export global App {
     in-out property <bool> summary-has-manual: false;
     in-out property <bool> maximized: false;
     in-out property <string> version: "1.0.0";
+
+    // In-app updates. update-state: 0 idle, 1 checking, 2 up to date, 3 newer version available,
+    // 4 updating (the update screen), 5 the update failed (the update screen shows why),
+    // 6 the check failed. update-stage: 0 download, 1 verify, 2 install, 3 restart.
+    in-out property <bool> update-auto: true;
+    in-out property <int> update-state: 0;
+    in-out property <string> update-version;
+    in-out property <string> update-status;
+    in-out property <float> update-progress;
+    in-out property <int> update-stage;
+    in-out property <string> update-detail;
+    in-out property <string> update-error;
+    // Corner notice: 0 a new version is available, 1 just updated (closes by itself).
+    in-out property <bool> update-toast: false;
+    in-out property <int> update-toast-kind: 0;
+    in-out property <string> update-toast-text;
+    callback check-update();
+    callback start-update();
+    callback cancel-update();
+    callback dismiss-update();
 
     callback minimize();
     callback toggle-maximize();

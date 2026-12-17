@@ -659,6 +659,31 @@ export component SettingsPage inherits Rectangle {
                 SRow { label: Tr.language; Seg { width: 200px; labels: ["English", "العربية"]; index <=> App.language-index; selected(i) => { App.settings-changed(); } } }
             }
             Group {
+                title: Tr.updates;
+                SRow {
+                    label: "Vaultpack " + App.version;
+                    sub: App.update-status;
+                    if App.update-state == 3: PButton {
+                        text: App.busy ? Tr.update-busy : Tr.update-now + " " + App.update-version;
+                        icon: Icons.download;
+                        enabled: !App.busy;
+                        clicked => { App.start-update(); }
+                    }
+                    if App.update-state != 3: PButton {
+                        text: Tr.check-updates;
+                        primary: false;
+                        enabled: App.update-state != 1;
+                        clicked => { App.check-update(); }
+                    }
+                }
+                Hairline { }
+                SRow {
+                    label: Tr.auto-updates;
+                    sub: Tr.auto-updates-sub;
+                    Toggle { label: Tr.auto-updates; checked <=> App.update-auto; toggled(v) => { App.settings-changed(); } }
+                }
+            }
+            Group {
                 title: Tr.about;
                 SRow { label: Tr.activity-log; sub: Tr.activity-log-sub; PButton { text: Tr.export-log; icon: Icons.file; primary: false; clicked => { App.export-log(); } } }
                 Hairline { }
@@ -966,5 +991,169 @@ export component ProgressView inherits Rectangle {
             stroke-line-join: round;
             commands: "M 5 12.5 L " + (5 + 5 * parent.d1) + " " + (12.5 + 5 * parent.d1) + (parent.d2 > 0 ? " L " + (10 + 9 * parent.d2) + " " + (17.5 - 10 * parent.d2) : "");
         }
+    }
+}
+
+// The update's progress slider: the accent fill follows the download, and a soft highlight keeps
+// sweeping across it so the bar still reads as working while the file is checked and installed.
+component UpdateSlider inherits Rectangle {
+    in property <float> value;
+    in property <bool> failed;
+    height: 14px;
+    border-radius: 7px;
+    background: Theme.raised;
+    clip: true;
+    fill := Rectangle {
+        x: Theme.rtl ? parent.width - self.width : 0px;
+        width: Math.max(parent.height, parent.width * Math.min(1, Math.max(0, root.value)));
+        border-radius: parent.border-radius;
+        background: root.failed ? Theme.red : Theme.accent-fill;
+        animate width { duration: Theme.d-med; easing: ease-out; }
+        animate background { duration: Theme.d-fast; }
+        clip: true;
+        // Top gloss, like the raised controls.
+        Rectangle {
+            y: 1px;
+            x: 3px;
+            width: parent.width - 6px;
+            height: parent.height * 0.45;
+            border-radius: self.height / 2;
+            background: @linear-gradient(180deg, #ffffff59 0%, #ffffff00 100%);
+        }
+        if !root.failed && Theme.motion > 0: Rectangle {
+            property <float> p: Math.mod(animation-tick() / 1ms, 1500) / 1500;
+            width: 90px;
+            x: Theme.rtl ? parent.width - self.width - (parent.width + self.width) * self.p + self.width : (parent.width + self.width) * self.p - self.width;
+            background: @linear-gradient(90deg, #ffffff00 0%, #ffffff47 50%, #ffffff00 100%);
+        }
+    }
+}
+
+// Full-area screen while Vaultpack updates itself: download, verify, install, restart.
+export component UpdateView inherits Rectangle {
+    property <float> t: 0;
+    animate t { duration: Theme.d-page; easing: Ease.bounce; }
+    init => { root.t = 1; }
+    property <bool> failed: App.update-state == 5;
+    property <[string]> stages: [Tr.stage-download, Tr.stage-verify, Tr.stage-install, Tr.stage-restart];
+
+    Rectangle { background: Theme.solid-bg; opacity: Math.min(1, root.t * 2); }
+    TouchArea { }
+
+    col := VerticalLayout {
+        width: min(560px, root.width - 64px);
+        x: (root.width - self.width) / 2;
+        height: self.preferred-height;
+        y: Math.max(24px, (root.height - self.height) / 2) + (1 - root.t) * 40px;
+        opacity: Math.min(1, root.t * 1.4);
+        spacing: 20px;
+        HorizontalLayout {
+            alignment: center;
+            // Same badge as the job result: a raised tile holding a glossy disc.
+            Rectangle {
+                width: 84px;
+                height: 84px;
+                border-radius: 26px;
+                background: Theme.raised-fill;
+                border-width: 1px;
+                border-color: Theme.raised-rim;
+                Rectangle {
+                    x: 1px;
+                    y: 1px;
+                    width: parent.width - 2px;
+                    height: parent.height * 0.52;
+                    border-top-left-radius: 25px;
+                    border-top-right-radius: 25px;
+                    background: @linear-gradient(180deg, #ffffff17 0%, #ffffff00 100%);
+                }
+                GlossDisc {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 56px;
+                    height: 56px;
+                    fill: root.failed ? @linear-gradient(180deg, Theme.red.brighter(0.12) 0%, Theme.red.darker(0.12) 100%) : Theme.accent-fill;
+                    Icon {
+                        source: root.failed ? Icons.warning : Icons.download;
+                        size: 28px;
+                        tint: root.failed ? #ffffff : Theme.on-accent;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            Text { text: root.failed ? Tr.update-failed-title : Tr.updating-title; color: Theme.text; font-size: 28px; font-weight: 800; horizontal-alignment: center; }
+            Text { text: App.version + "  \u{2192}  " + App.update-version; color: Theme.muted; font-size: 14px; font-family: "Consolas"; horizontal-alignment: center; }
+        }
+        Card {
+            VerticalLayout {
+                padding: 24px;
+                spacing: 18px;
+                HorizontalLayout {
+                    if Theme.rtl: Text { text: App.update-detail; color: Theme.muted; font-size: 14px; font-family: "Consolas"; vertical-alignment: bottom; horizontal-alignment: left; }
+                    Text { text: Math.round(App.update-progress * 100) + "%"; color: Theme.text; font-size: 44px; font-weight: 800; horizontal-stretch: 0; horizontal-alignment: Theme.start; }
+                    if !Theme.rtl: Text { text: App.update-detail; color: Theme.muted; font-size: 14px; font-family: "Consolas"; vertical-alignment: bottom; horizontal-alignment: right; }
+                }
+                UpdateSlider { value: App.update-progress; failed: root.failed; }
+                HorizontalLayout {
+                    spacing: 24px;
+                    height: 20px;
+                    alignment: center;
+                    for i in (Theme.rtl ? [3, 2, 1, 0] : [0, 1, 2, 3]): Step {
+                        text: root.stages[i];
+                        state: App.update-stage > i ? 2 : App.update-stage == i ? (root.failed ? 0 : 1) : 0;
+                    }
+                }
+            }
+        }
+        if root.failed: Text {
+            text: App.update-error;
+            color: Theme.red;
+            font-size: 14px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: center;
+            if !root.failed && App.update-stage == 0: PButton { text: Tr.cancel; primary: false; height: 40px; clicked => { App.cancel-update(); } }
+            if root.failed: PButton { text: Tr.close; primary: false; height: 40px; clicked => { App.dismiss-update(); } }
+            if root.failed: PButton { text: Tr.try-again; height: 40px; pad: 28px; clicked => { App.start-update(); } }
+        }
+    }
+}
+
+// Corner notice: a new version is ready to install, or this copy was just updated.
+export component UpdateToast inherits Rectangle {
+    property <float> k: 0;
+    animate k { duration: Theme.d-page; easing: Ease.bounce; }
+    init => { root.k = 1; }
+    width: 420px;
+    height: 72px;
+    opacity: root.k;
+    transform-origin: { x: self.width / 2, y: self.height };
+    transform-scale: 0.94 + 0.06 * root.k;
+    border-radius: 16px;
+    background: Theme.card-fill;
+    border-width: 1px;
+    border-color: Theme.card-rim;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #00000040;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        if !Theme.rtl: VerticalLayout { alignment: center; horizontal-stretch: 0; GlossDisc { width: 36px; height: 36px; fill: Theme.accent-fill; Icon { source: App.update-toast-kind == 0 ? Icons.download : Icons.check; size: 18px; tint: Theme.on-accent; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; } } }
+        if Theme.rtl && App.update-toast-kind == 0: VerticalLayout { alignment: center; horizontal-stretch: 0; min-width: self.preferred-width; PButton { text: Tr.update-now; height: 34px; enabled: !App.busy; clicked => { App.start-update(); } } }
+        if Theme.rtl && App.update-toast-kind == 0: VerticalLayout { alignment: center; horizontal-stretch: 0; min-width: self.preferred-width; PButton { text: Tr.later; primary: false; height: 34px; clicked => { App.update-toast = false; } } }
+        if Theme.rtl && App.update-toast-kind == 1: VerticalLayout { alignment: center; horizontal-stretch: 0; IconButton { icon: Icons.x; label: Tr.close; width: 30px; height: 30px; clicked => { App.update-toast = false; } } }
+        Text { text: App.update-toast-text; color: Theme.text; font-size: 14px; font-weight: 700; vertical-alignment: center; wrap: word-wrap; horizontal-alignment: Theme.start; horizontal-stretch: 1; }
+        if !Theme.rtl && App.update-toast-kind == 0: VerticalLayout { alignment: center; horizontal-stretch: 0; min-width: self.preferred-width; PButton { text: Tr.later; primary: false; height: 34px; clicked => { App.update-toast = false; } } }
+        if !Theme.rtl && App.update-toast-kind == 0: VerticalLayout { alignment: center; horizontal-stretch: 0; min-width: self.preferred-width; PButton { text: Tr.update-now; height: 34px; enabled: !App.busy; clicked => { App.start-update(); } } }
+        if !Theme.rtl && App.update-toast-kind == 1: VerticalLayout { alignment: center; horizontal-stretch: 0; IconButton { icon: Icons.x; label: Tr.close; width: 30px; height: 30px; clicked => { App.update-toast = false; } } }
+        if Theme.rtl: VerticalLayout { alignment: center; horizontal-stretch: 0; GlossDisc { width: 36px; height: 36px; fill: Theme.accent-fill; Icon { source: App.update-toast-kind == 0 ? Icons.download : Icons.check; size: 18px; tint: Theme.on-accent; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; } } }
     }
 }

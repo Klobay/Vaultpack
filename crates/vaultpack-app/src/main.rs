@@ -5,6 +5,7 @@ slint::include_modules!();
 mod settings;
 mod tr_table;
 mod tree;
+mod update;
 mod util;
 
 use settings::{Profile, Settings};
@@ -69,6 +70,18 @@ struct State {
     last_log: String,
     manual: Vec<presets::Program>,
     password_used: Option<String>,
+    /// The newer release found by the last check, and what that check said.
+    update_rel: Option<update::Release>,
+    update_found: UpdateFound,
+    update_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+}
+
+#[derive(Clone)]
+enum UpdateFound {
+    NotChecked,
+    UpToDate,
+    Available(String),
+    CheckFailed(update::Text),
 }
 
 /// Results of background detection work.
@@ -76,6 +89,9 @@ enum Bg {
     Browsers(Vec<BrowserProfile>),
     Programs(Vec<Program>),
     Running(Vec<bool>),
+    /// An update check finished; `true` when the user asked for it.
+    UpdateChecked(bool, Result<Option<update::Release>, update::Text>),
+    Update(update::Msg),
 }
 
 /// Picks the English or Arabic text for strings produced on the Rust side.
@@ -717,6 +733,34 @@ fn pump(app: &VaultpackWindow, st: &Shared) {
                 }
                 browser_rows(app, &s);
             }
+            Bg::UpdateChecked(manual, result) => {
+                let a = app.global::<App>();
+                match result {
+                    Ok(Some(rel)) => {
+                        s.update_found = UpdateFound::Available(rel.version.clone());
+                        a.set_update_version(rel.version.clone().into());
+                        a.set_update_state(3);
+                        if !manual {
+                            a.set_update_toast_kind(0);
+                            a.set_update_toast_text(l(app, &format!("Vaultpack {} is available", rel.version), &format!("الإصدار {} من Vaultpack متاح", rel.version)).into());
+                            a.set_update_toast(true);
+                        }
+                        s.update_rel = Some(rel);
+                    }
+                    Ok(None) => {
+                        s.update_found = UpdateFound::UpToDate;
+                        a.set_update_state(2);
+                    }
+                    Err(t) if manual => {
+                        s.update_found = UpdateFound::CheckFailed(t);
+                        a.set_update_state(6);
+                    }
+                    // A quiet check at start that could not reach the server says nothing.
+                    Err(_) => a.set_update_state(0),
+                }
+                update_status(app, &s);
+            }
+            Bg::Update(m) => on_update_msg(app, &mut s, m),
         }
     }
     let mut events = Vec::new();
@@ -964,6 +1008,104 @@ fn apply_settings(app: &VaultpackWindow, s: &Settings) {
     a.set_theme_index(s.theme);
     a.set_language_index(s.language);
     a.set_default_policy(s.policy);
+    a.set_update_auto(s.auto_update);
+}
+
+/// The Settings line under "Vaultpack <version>", in the current language.
+fn update_status(app: &VaultpackWindow, st: &State) {
+    let a = app.global::<App>();
+    let text = match &st.update_found {
+        UpdateFound::NotChecked => l(app, "Vaultpack keeps itself up to date", "يبقى Vaultpack محدّثًا تلقائيًا"),
+        UpdateFound::UpToDate => l(app, "You have the latest version", "لديك أحدث إصدار"),
+        UpdateFound::Available(v) => l(app, &format!("Version {} is ready to install", v), &format!("الإصدار {} جاهز للتثبيت", v)),
+        UpdateFound::CheckFailed(t) => l(app, &t.en, &t.ar),
+    };
+    if a.get_update_state() != 1 {
+        a.set_update_status(text.into());
+    }
+}
+
+/// Looks for a new version off the UI thread. `manual` checks report every outcome; the one at
+/// start only speaks up when there is something to install.
+fn check_update(app: &VaultpackWindow, st: &Shared, manual: bool) {
+    let a = app.global::<App>();
+    if matches!(a.get_update_state(), 1 | 4) {
+        return;
+    }
+    if manual {
+        a.set_update_state(1);
+        a.set_update_status(l(app, "Checking\u{2026}", "جارٍ البحث\u{2026}").into());
+    }
+    let tx = st.borrow().bg_tx.clone();
+    std::thread::spawn(move || {
+        if !manual {
+            // Let the window settle first; the check is not urgent.
+            std::thread::sleep(Duration::from_secs(3));
+        }
+        let _ = tx.send(Bg::UpdateChecked(manual, update::check()));
+    });
+}
+
+fn start_update(app: &VaultpackWindow, st: &Shared) {
+    let a = app.global::<App>();
+    if a.get_busy() || a.get_update_state() == 4 {
+        return;
+    }
+    let Some(rel) = st.borrow().update_rel.clone() else { return };
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let tx = {
+        let mut s = st.borrow_mut();
+        s.update_cancel = Some(cancel.clone());
+        s.bg_tx.clone()
+    };
+    a.set_update_toast(false);
+    a.set_update_error("".into());
+    a.set_update_stage(0);
+    a.set_update_progress(0.0);
+    a.set_update_detail("".into());
+    a.set_update_state(4);
+    std::thread::spawn(move || {
+        let kind = update::kind();
+        update::run(&rel, &kind, &cancel, &|m| {
+            let _ = tx.send(Bg::Update(m));
+        });
+    });
+}
+
+fn on_update_msg(app: &VaultpackWindow, s: &mut State, msg: update::Msg) {
+    let a = app.global::<App>();
+    match msg {
+        update::Msg::Stage(stage) => {
+            a.set_update_stage(stage as i32);
+            if stage != update::Stage::Download {
+                a.set_update_progress(1.0);
+            }
+        }
+        update::Msg::Progress { done, total } => {
+            a.set_update_progress(if total == 0 { 0.0 } else { (done as f64 / total as f64) as f32 });
+            a.set_update_detail(format!("{} {} {}", fmt_size(done), l(app, "of", "من"), fmt_size(total)).into());
+        }
+        update::Msg::Ready(next) => {
+            a.set_update_stage(update::Stage::Restart as i32);
+            a.set_update_progress(1.0);
+            // Leave the full bar on screen for a moment, then hand over to the new version.
+            slint::Timer::single_shot(Duration::from_millis(900), move || {
+                if let Some(exe) = next {
+                    let _ = std::process::Command::new(exe).spawn();
+                }
+                let _ = slint::quit_event_loop();
+            });
+        }
+        update::Msg::Failed(t) => {
+            s.update_cancel = None;
+            a.set_update_error(l(app, &t.en, &t.ar).into());
+            a.set_update_state(5);
+        }
+        update::Msg::Cancelled => {
+            s.update_cancel = None;
+            a.set_update_state(3);
+        }
+    }
 }
 
 fn resize_dir(i: i32) -> slint::winit_030::winit::window::ResizeDirection {
@@ -1168,6 +1310,9 @@ fn main() -> Result<(), slint::PlatformError> {
         last_log: String::new(),
         manual: Vec::new(),
         password_used: None,
+        update_rel: None,
+        update_found: UpdateFound::NotChecked,
+        update_cancel: None,
     }));
     apply_settings(&app, &settings);
     app.global::<App>().set_elevated(elevated);
@@ -1508,7 +1653,7 @@ fn main() -> Result<(), slint::PlatformError> {
         move || {
             if let Some(a) = w.upgrade() {
                 let g = a.global::<App>();
-                let new = Settings { out_dir: g.get_out_dir().to_string(), level: g.get_default_level(), excludes: st.borrow().settings.excludes.clone(), theme: g.get_theme_index(), language: g.get_language_index(), policy: g.get_default_policy() };
+                let new = Settings { out_dir: g.get_out_dir().to_string(), level: g.get_default_level(), excludes: st.borrow().settings.excludes.clone(), theme: g.get_theme_index(), language: g.get_language_index(), policy: g.get_default_policy(), auto_update: g.get_update_auto() };
                 let lang_changed = st.borrow().settings.language != new.language;
                 tr_table::apply_tr(&a.global::<Tr>(), new.language == 1);
                 a.global::<Theme>().set_rtl(new.language == 1);
@@ -1519,6 +1664,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 if lang_changed {
                     // Strings built in Rust follow the language too.
                     let s = st.borrow();
+                    update_status(&a, &s);
                     refresh_items(&a, &s);
                     update_scan_status(&a, &s);
                     if !s.browsers.is_empty() {
@@ -1581,6 +1727,60 @@ fn main() -> Result<(), slint::PlatformError> {
                 let csv = p.extension().map_or(false, |e| e.eq_ignore_ascii_case("csv"));
                 let text = if csv { presets::programs_csv(&s.manual) } else { presets::programs_text(&s.manual) };
                 let _ = std::fs::write(p, text);
+            }
+        }
+    });
+
+    // Updates: the version shown, a note if this start follows an update, then a quiet check.
+    app.global::<App>().set_version(env!("CARGO_PKG_VERSION").into());
+    update_status(&app, &st.borrow());
+    if update::after_start().is_some() {
+        let a = app.global::<App>();
+        let v = env!("CARGO_PKG_VERSION");
+        a.set_update_toast_kind(1);
+        a.set_update_toast_text(l(&app, &format!("Updated to version {}", v), &format!("تم التحديث إلى الإصدار {}", v)).into());
+        a.set_update_toast(true);
+        let w = w.clone();
+        slint::Timer::single_shot(Duration::from_secs(6), move || {
+            if let Some(a) = w.upgrade() {
+                if a.global::<App>().get_update_toast_kind() == 1 {
+                    a.global::<App>().set_update_toast(false);
+                }
+            }
+        });
+    }
+    if settings.auto_update {
+        check_update(&app, &st, false);
+    }
+    app.global::<App>().on_check_update({
+        let (w, st) = (w.clone(), st.clone());
+        move || {
+            if let Some(a) = w.upgrade() {
+                check_update(&a, &st, true);
+            }
+        }
+    });
+    app.global::<App>().on_start_update({
+        let (w, st) = (w.clone(), st.clone());
+        move || {
+            if let Some(a) = w.upgrade() {
+                start_update(&a, &st);
+            }
+        }
+    });
+    app.global::<App>().on_cancel_update({
+        let st = st.clone();
+        move || {
+            if let Some(c) = &st.borrow().update_cancel {
+                c.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+    });
+    app.global::<App>().on_dismiss_update({
+        let w = w.clone();
+        move || {
+            if let Some(a) = w.upgrade() {
+                a.global::<App>().set_update_state(3);
             }
         }
     });
