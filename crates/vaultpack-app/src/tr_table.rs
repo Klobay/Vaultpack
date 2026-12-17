@@ -56,7 +56,6 @@ pub fn apply_tr(t: &crate::Tr<'_>, ar: bool) {
         set_skip: "Skip", "تخطي";
         set_keep_both: "Keep both", "الاحتفاظ بالاثنين";
         set_overwrite_older: "Overwrite only if older", "استبدال إذا كان أقدم";
-        set_drive_map: "Drive remap", "تغيير القرص";
         set_resolved: "Target", "الوجهة";
         set_do_restore: "Restore", "استعادة";
         set_restore_note: "Every restored file is checked against its hash", "يُتحقق من كل ملف مستعاد مقابل البصمة الخاصة به";
@@ -88,8 +87,6 @@ pub fn apply_tr(t: &crate::Tr<'_>, ar: bool) {
         set_save_to: "Save to", "الحفظ في";
         set_restore_folder: "Restore to folder", "استعادة إلى مجلد";
         set_restore_folder_ph: "Choose a folder", "اختر مجلدًا";
-        set_from_drive: "Backed up from", "المحفوظ من";
-        set_to_drive: "Restore to", "استعادة إلى";
         set_defaults: "Defaults", "الإعدادات الافتراضية";
         set_appearance: "Appearance", "المظهر";
         set_about: "About", "حول";
@@ -107,5 +104,29 @@ pub fn apply_tr(t: &crate::Tr<'_>, ar: bool) {
         set_phase_scan: "Scan", "الفحص";
         set_phase_write: "Write archive", "كتابة الأرشيف";
         set_phase_verify: "Verify", "التحقق";
+        set_hold_to_start: "Hold to start", "اضغط مطولاً للبدء";
+        set_keep_holding: "Keep holding\u{2026}", "استمر بالضغط\u{2026}";
+        set_pw_len: "At least 8 characters", "8 أحرف على الأقل";
+        set_pw_case: "Upper and lower case letters", "أحرف كبيرة وصغيرة";
+        set_pw_digit: "A number", "رقم واحد على الأقل";
+        set_pw_symbol: "A symbol", "رمز واحد على الأقل";
+        set_pw_weak: "Weak", "ضعيفة";
+        set_pw_fair: "Fair", "مقبولة";
+        set_pw_good: "Good", "جيدة";
+        set_pw_strong: "Strong", "قوية";
+        set_updates: "Updates", "التحديثات";
+        set_check_updates: "Check for updates", "البحث عن تحديثات";
+        set_auto_updates: "Check automatically", "البحث تلقائيًا";
+        set_auto_updates_sub: "Look for a new version when Vaultpack opens", "البحث عن إصدار جديد عند فتح Vaultpack";
+        set_update_now: "Update", "تحديث";
+        set_later: "Later", "لاحقًا";
+        set_try_again: "Try again", "إعادة المحاولة";
+        set_updating_title: "Updating Vaultpack", "جارٍ تحديث Vaultpack";
+        set_update_failed_title: "Update didn't finish", "لم يكتمل التحديث";
+        set_stage_download: "Download", "التنزيل";
+        set_stage_verify: "Verify", "التحقق";
+        set_stage_install: "Install", "التثبيت";
+        set_stage_restart: "Restart", "إعادة التشغيل";
+        set_update_busy: "Finish the current job first", "أنهِ المهمة الحالية أولًا";
     }
 }

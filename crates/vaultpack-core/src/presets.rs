@@ -75,6 +75,20 @@ fn chromium_profiles(browser: &str, image: &str, root: PathBuf, opera_style: boo
     out
 }
 
+/// Firefox-family browsers: name, process image, and the folders under %APPDATA% that hold
+/// `profiles.ini` and `Profiles`.
+pub const GECKO: [(&str, &str, &[&str]); 4] = [
+    ("Firefox", "firefox.exe", &["Mozilla", "Firefox"]),
+    ("Zen", "zen.exe", &["zen"]),
+    ("LibreWolf", "librewolf.exe", &["LibreWolf"]),
+    ("Waterfox", "waterfox.exe", &["Waterfox"]),
+];
+
+/// The process image of a Firefox-family browser, or None for Chromium-family names.
+pub fn gecko_image(browser: &str) -> Option<&'static str> {
+    GECKO.iter().find(|(b, _, _)| *b == browser).map(|(_, i, _)| *i)
+}
+
 pub fn detect_browsers(env: &Env, sys: &dyn System) -> Vec<BrowserProfile> {
     let local = env.get("LOCALAPPDATA").map(PathBuf::from);
     let roaming = env.get("APPDATA").map(PathBuf::from);
@@ -88,15 +102,9 @@ pub fn detect_browsers(env: &Env, sys: &dyn System) -> Vec<BrowserProfile> {
     if let Some(r) = &roaming {
         out.extend(chromium_profiles("Opera", "opera.exe", r.join("Opera Software").join("Opera Stable"), true, sys));
         out.extend(chromium_profiles("Opera GX", "opera.exe", r.join("Opera Software").join("Opera GX Stable"), true, sys));
-        let gecko: [(&str, &str, [&str; 2]); 4] = [
-            ("Firefox", "firefox.exe", ["Mozilla", "Firefox"]),
-            ("Zen", "zen.exe", ["zen", ""]),
-            ("LibreWolf", "librewolf.exe", ["LibreWolf", ""]),
-            ("Waterfox", "waterfox.exe", ["Waterfox", ""]),
-        ];
-        for (browser, image, parts) in gecko {
+        for (browser, image, parts) in GECKO {
             let mut base = r.clone();
-            for p in parts.iter().filter(|p| !p.is_empty()) {
+            for p in parts {
                 base = base.join(p);
             }
             let profiles = base.join("Profiles");
@@ -110,6 +118,101 @@ pub fn detect_browsers(env: &Env, sys: &dyn System) -> Vec<BrowserProfile> {
         }
     }
     out
+}
+
+type IniSection = (String, Vec<(String, String)>);
+
+fn ini_parse(text: &str) -> Vec<IniSection> {
+    let mut out: Vec<IniSection> = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with('[') && t.ends_with(']') {
+            out.push((t[1..t.len() - 1].to_string(), Vec::new()));
+        } else if let (Some((k, v)), Some(sec)) = (t.split_once('='), out.last_mut()) {
+            sec.1.push((k.trim().to_string(), v.trim().to_string()));
+        }
+    }
+    out
+}
+
+fn ini_write(secs: &[IniSection]) -> String {
+    let mut s = String::new();
+    for (name, kv) in secs {
+        s.push_str(&format!("[{}]\r\n", name));
+        for (k, v) in kv {
+            s.push_str(&format!("{}={}\r\n", k, v));
+        }
+        s.push_str("\r\n");
+    }
+    s
+}
+
+fn ini_get<'a>(kv: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    kv.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.as_str())
+}
+
+fn ini_set(kv: &mut Vec<(String, String)>, key: &str, value: &str) {
+    match kv.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
+        Some(e) => e.1 = value.to_string(),
+        None => kv.push((key.to_string(), value.to_string())),
+    }
+}
+
+/// Makes restored Firefox-family profiles usable. Firefox only opens profiles listed in
+/// `profiles.ini` next to the `Profiles` folder, so a restored profile folder alone is ignored and
+/// Firefox starts empty. This lists each folder (named as it is under `Profiles`), makes one of
+/// them the default, and points every install-specific default (`[Install...]` sections and
+/// `installs.ini`) at it so an already installed Firefox switches to it.
+pub fn register_gecko_profiles(base: &Path, folders: &[String]) -> Result<()> {
+    let Some(first) = folders.first() else { return Ok(()) };
+    let ini = base.join("profiles.ini");
+    let mut secs = fs::read_to_string(&ini).map(|t| ini_parse(&t)).unwrap_or_default();
+    let same = |a: &str, b: &str| a.replace('\\', "/").eq_ignore_ascii_case(&b.replace('\\', "/"));
+    let rel = |f: &str| format!("Profiles/{}", f);
+    if !secs.iter().any(|(n, _)| n == "General") {
+        secs.insert(0, ("General".into(), vec![("StartWithLastProfile".into(), "1".into()), ("Version".into(), "2".into())]));
+    }
+    for f in folders {
+        let r = rel(f);
+        let listed = secs.iter().any(|(n, kv)| n.starts_with("Profile") && ini_get(kv, "Path").map_or(false, |p| same(p, &r)));
+        if !listed {
+            let mut i = 0;
+            while secs.iter().any(|(n, _)| *n == format!("Profile{}", i)) {
+                i += 1;
+            }
+            let name = f.split_once('.').map(|(_, n)| n).filter(|n| !n.is_empty()).unwrap_or(f);
+            secs.push((format!("Profile{}", i), vec![("Name".into(), name.into()), ("IsRelative".into(), "1".into()), ("Path".into(), r)]));
+        }
+    }
+    let default = folders.iter().find(|f| f.ends_with(".default-release")).or_else(|| folders.iter().find(|f| f.contains("default"))).unwrap_or(first);
+    let dr = rel(default);
+    for (n, kv) in secs.iter_mut() {
+        if n.starts_with("Profile") {
+            let is_default = ini_get(kv, "Path").map_or(false, |p| same(p, &dr));
+            kv.retain(|(k, _)| !k.eq_ignore_ascii_case("Default"));
+            if is_default {
+                kv.push(("Default".into(), "1".into()));
+            }
+        } else if n.starts_with("Install") {
+            ini_set(kv, "Default", &dr);
+        }
+    }
+    fs::create_dir_all(base)?;
+    fs::write(&ini, ini_write(&secs))?;
+    let installs = base.join("installs.ini");
+    if let Ok(t) = fs::read_to_string(&installs) {
+        let mut inst = ini_parse(&t);
+        for (_, kv) in inst.iter_mut() {
+            ini_set(kv, "Default", &dr);
+        }
+        fs::write(&installs, ini_write(&inst))?;
+    }
+    Ok(())
+}
+
+/// The text a command-line tool printed, trimmed to its meaningful lines, for error messages.
+fn tool_text(out: &str) -> String {
+    out.lines().map(|l| l.rsplit('\r').next().unwrap_or(l).trim()).filter(|l| !l.is_empty() && l.chars().any(|c| c.is_alphanumeric())).collect::<Vec<_>>().join(" ")
 }
 
 #[derive(Debug, Clone)]
@@ -132,7 +235,11 @@ pub fn export_wifi(sys: &dyn System, scratch: &Path) -> Result<Vec<WifiProfile>>
     }
     fs::create_dir_all(scratch)?;
     let folder = format!("folder={}", scratch.display());
-    sys.run("netsh", &["wlan", "export", "profile", "key=clear", &folder])?;
+    let (code, out) = sys.run_code("netsh", &["wlan", "export", "profile", "key=clear", &folder])?;
+    if code != 0 {
+        let _ = fs::remove_dir_all(scratch);
+        return Err(VaultError::System(format!("Windows could not list Wi-Fi networks: {}", tool_text(&out))));
+    }
     let mut out = Vec::new();
     for e in fs::read_dir(scratch)?.filter_map(|e| e.ok()) {
         let p = e.path();
@@ -153,9 +260,12 @@ pub fn import_wifi(sys: &dyn System, name: &str, xml: &[u8], scratch: &Path) -> 
     let file = scratch.join(format!("{}.xml", safe));
     fs::write(&file, xml)?;
     let arg = format!("filename={}", file.display());
-    let r = sys.run("netsh", &["wlan", "add", "profile", &arg]);
+    let r = sys.run_code("netsh", &["wlan", "add", "profile", &arg]);
     let _ = fs::remove_file(&file);
-    r.map(|_| ())
+    match r? {
+        (0, _) => Ok(()),
+        (_, out) => Err(VaultError::System(format!("Windows refused it: {}", tool_text(&out)))),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -206,27 +316,37 @@ pub fn parse_reg(text: &str) -> Vec<Program> {
     out
 }
 
+/// Reads the Name and Id columns of `winget list`. winget translates its column headers into the
+/// Windows display language, so the columns are found by position: the header is the line just
+/// above the row of dashes, and its first two words start the Name and Id columns.
 pub fn parse_winget_list(text: &str) -> Vec<(String, String)> {
-    let lines: Vec<&str> = text.lines().collect();
-    let header = lines.iter().position(|l| l.trim_start().starts_with("Name") && l.contains("Id"));
-    let Some(h) = header else { return Vec::new() };
-    let head = lines[h];
-    let id_col = head.find("Id").unwrap_or(0);
-    let ver_col = head.find("Version").unwrap_or(head.len());
+    // winget draws a progress spinner with carriage returns; keep only what was left on screen.
+    let lines: Vec<&str> = text.lines().map(|l| l.rsplit('\r').next().unwrap_or(l)).collect();
+    let Some(sep) = lines.iter().position(|l| {
+        let t = l.trim();
+        t.len() >= 10 && t.chars().all(|c| c == '-')
+    }) else {
+        return Vec::new();
+    };
+    let Some(head) = lines[..sep].iter().rev().find(|l| !l.trim().is_empty()) else { return Vec::new() };
+    let head: Vec<char> = head.chars().collect();
+    let starts: Vec<usize> = (0..head.len()).filter(|&i| head[i] != ' ' && (i == 0 || head[i - 1] == ' ')).collect();
+    if starts.len() < 3 {
+        return Vec::new();
+    }
+    let (id_col, ver_col) = (starts[1], starts[2]);
     let mut out = Vec::new();
-    for l in lines.iter().skip(h + 1) {
-        if l.starts_with('-') || l.trim().is_empty() {
-            continue;
-        }
+    for l in lines.iter().skip(sep + 1) {
         let chars: Vec<char> = l.chars().collect();
-        if chars.len() <= id_col {
+        if chars.len() <= id_col || l.trim().is_empty() {
             continue;
         }
-        let name: String = chars[..id_col.min(chars.len())].iter().collect();
+        let name: String = chars[..id_col].iter().collect();
         let end = ver_col.min(chars.len());
-        let id: String = if end > id_col { chars[id_col..end].iter().collect() } else { String::new() };
+        let id: String = chars[id_col..end].iter().collect();
         let (name, id) = (name.trim().to_string(), id.trim().to_string());
-        if !name.is_empty() && !id.is_empty() && !id.contains(' ') {
+        // A cut-off Id ends in an ellipsis and would not install.
+        if !name.is_empty() && !id.is_empty() && !id.contains(' ') && !id.ends_with('\u{2026}') {
             out.push((name, id));
         }
     }
@@ -279,11 +399,54 @@ pub fn list_programs(sys: &dyn System) -> Vec<Program> {
     all
 }
 
-pub fn install_program(sys: &dyn System, p: &Program) -> Result<()> {
-    match &p.winget_id {
-        Some(id) => sys.run("winget", &["install", "--id", id, "-e", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"]).map(|_| ()),
-        None => Err(VaultError::System("no winget id".into())),
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallOutcome {
+    Installed,
+    AlreadyInstalled,
+    NeedsRestart,
+}
+
+/// Installs a program through winget. A missing winget is an `Io` error of kind `NotFound`;
+/// any other failure carries winget's reason in plain words.
+pub fn install_program(sys: &dyn System, p: &Program) -> Result<InstallOutcome> {
+    let Some(id) = &p.winget_id else { return Err(VaultError::System("not in the winget catalog".into())) };
+    let (code, out) = sys.run_code("winget", &["install", "--id", id, "-e", "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity"])?;
+    winget_outcome(code, &out)
+}
+
+/// Turns a winget exit code into an outcome or a reason the user can act on. The codes are
+/// winget's documented APPINSTALLER_CLI_ERROR_* and installer return values.
+pub fn winget_outcome(code: i32, out: &str) -> Result<InstallOutcome> {
+    let c = code as u32;
+    let why = match c {
+        0 => return Ok(InstallOutcome::Installed),
+        0x8A15_002B | 0x8A15_0061 | 0x8A15_010D | 0x8A15_010E => return Ok(InstallOutcome::AlreadyInstalled),
+        0x8A15_0109 | 0x8A15_010B => return Ok(InstallOutcome::NeedsRestart),
+        0x8A15_0005 | 0x8A15_010C => "the install was cancelled, for example because the Windows permission prompt was declined",
+        0x8A15_0008 => "the installer could not be downloaded; check the internet connection",
+        0x8A15_000B | 0x8A15_0015 => "winget's package sources are broken; run \"winget source reset --force\" as administrator",
+        0x8A15_0010 => "no installer of this program fits this PC (another processor type or Windows version)",
+        0x8A15_0011 => "the downloaded installer did not match its expected checksum, so winget refused to run it; try again later",
+        0x8A15_0014 | 0x8A15_0017 => "winget no longer has a package with this ID; it may have been renamed or removed",
+        0x8A15_0101 | 0x8A15_0111 => "the program is running; close it and try again",
+        0x8A15_0102 => "another installation was already running; wait for it to finish and try again",
+        0x8A15_0103 => "files the installer needs are in use; restart Windows and try again",
+        0x8A15_0104 | 0x8A15_0110 => "something this program depends on could not be installed",
+        0x8A15_0105 => "the disk is full",
+        0x8A15_0106 => "the PC ran out of memory",
+        0x8A15_0107 => "the installer needs an internet connection",
+        0x8A15_010A => "Windows must restart before this program can be installed; restart and try again",
+        0x8A15_010F => "installing it is blocked by your organization's policy",
+        0x8A15_0113 => "this version of Windows is not supported by the program",
+        _ => "",
+    };
+    let detail = tool_text(out);
+    let msg = match (why.is_empty(), detail.is_empty()) {
+        (false, _) => format!("{} (winget code 0x{:08X})", why, c),
+        (true, false) => format!("winget said: {} (code 0x{:08X})", detail, c),
+        (true, true) => format!("winget stopped with code 0x{:08X}", c),
+    };
+    Err(VaultError::System(msg))
 }
 
 pub fn programs_csv(list: &[Program]) -> String {

@@ -58,7 +58,6 @@ export global Tr {
     in property <string> skip: "Skip";
     in property <string> keep-both: "Keep both";
     in property <string> overwrite-older: "Overwrite only if older";
-    in property <string> drive-map: "Drive remap";
     in property <string> resolved: "Target";
     in property <string> do-restore: "Restore";
     in property <string> restore-note: "Every restored file is checked against its hash";
@@ -90,8 +89,6 @@ export global Tr {
     in property <string> save-to: "Save to";
     in property <string> restore-folder: "Restore to folder";
     in property <string> restore-folder-ph: "Choose a folder";
-    in property <string> from-drive: "Backed up from";
-    in property <string> to-drive: "Restore to";
     in property <string> defaults: "Defaults";
     in property <string> appearance: "Appearance";
     in property <string> about: "About";
@@ -109,6 +106,30 @@ export global Tr {
     in property <string> phase-scan: "Scan";
     in property <string> phase-write: "Write archive";
     in property <string> phase-verify: "Verify";
+    in property <string> hold-to-start: "Hold to start";
+    in property <string> keep-holding: "Keep holding…";
+    in property <string> pw-len: "At least 8 characters";
+    in property <string> pw-case: "Upper and lower case letters";
+    in property <string> pw-digit: "A number";
+    in property <string> pw-symbol: "A symbol";
+    in property <string> pw-weak: "Weak";
+    in property <string> pw-fair: "Fair";
+    in property <string> pw-good: "Good";
+    in property <string> pw-strong: "Strong";
+    in property <string> updates: "Updates";
+    in property <string> check-updates: "Check for updates";
+    in property <string> auto-updates: "Check automatically";
+    in property <string> auto-updates-sub: "Look for a new version when Vaultpack opens";
+    in property <string> update-now: "Update";
+    in property <string> later: "Later";
+    in property <string> try-again: "Try again";
+    in property <string> updating-title: "Updating Vaultpack";
+    in property <string> update-failed-title: "Update didn't finish";
+    in property <string> stage-download: "Download";
+    in property <string> stage-verify: "Verify";
+    in property <string> stage-install: "Install";
+    in property <string> stage-restart: "Restart";
+    in property <string> update-busy: "Finish the current job first";
 }
 
 export global App {
@@ -157,8 +178,6 @@ export global App {
     // 0 = original paths, 1 = another folder (restore-root holds it).
     in-out property <int> restore-mode: 0;
     in-out property <string> restore-root;
-    in-out property <string> drive-from;
-    in-out property <string> drive-to;
     in-out property <string> resolved-path;
     // Restore-side administrator banner (protected targets, Wi-Fi import).
     in-out property <bool> restore-need-admin: false;
@@ -187,12 +206,42 @@ export global App {
     in-out property <string> counters;
     in-out property <string> files-done;
 
+    // Where Start backup sat when its hold completed, in window coordinates. The progress view
+    // grows its bar out of that rectangle. Cleared once a view has used it.
+    in-out property <bool> launch-armed: false;
+    in-out property <length> launch-x;
+    in-out property <length> launch-y;
+    in-out property <length> launch-width;
+    in-out property <length> launch-height;
+
     in-out property <bool> summary-open: false;
+    // 0 finished cleanly, 1 finished with warnings, 2 failed, cancelled or could not open.
+    in-out property <int> summary-kind: 0;
     in-out property <string> summary-title;
     in-out property <string> summary-text;
     in-out property <bool> summary-has-manual: false;
     in-out property <bool> maximized: false;
     in-out property <string> version: "1.0.0";
+
+    // In-app updates. update-state: 0 idle, 1 checking, 2 up to date, 3 newer version available,
+    // 4 updating (the update screen), 5 the update failed (the update screen shows why),
+    // 6 the check failed. update-stage: 0 download, 1 verify, 2 install, 3 restart.
+    in-out property <bool> update-auto: true;
+    in-out property <int> update-state: 0;
+    in-out property <string> update-version;
+    in-out property <string> update-status;
+    in-out property <float> update-progress;
+    in-out property <int> update-stage;
+    in-out property <string> update-detail;
+    in-out property <string> update-error;
+    // Corner notice: 0 a new version is available, 1 just updated (closes by itself).
+    in-out property <bool> update-toast: false;
+    in-out property <int> update-toast-kind: 0;
+    in-out property <string> update-toast-text;
+    callback check-update();
+    callback start-update();
+    callback cancel-update();
+    callback dismiss-update();
 
     callback minimize();
     callback toggle-maximize();
@@ -227,6 +276,8 @@ export global App {
     callback close-summary();
     callback export-log();
     callback export-programs();
+    // Password rules met, as bits: 1 length, 2 upper and lower case, 4 digit, 8 symbol.
+    pure callback password-rules(string) -> int;
 
     // The engine has no interactive "ask" mode; the list shows the four real policies.
     // Maps between list rows and engine indices (0 keep both, 1 overwrite, 2 skip, 4 overwrite if older).

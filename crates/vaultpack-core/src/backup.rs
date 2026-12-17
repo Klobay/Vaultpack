@@ -1,4 +1,5 @@
 use crate::crypto::{random_salt, Key};
+use crate::help;
 use crate::error::{Result, VaultError};
 use crate::format::*;
 use crate::fsmeta;
@@ -374,6 +375,9 @@ fn write_archive(opts: &BackupOptions, set: &GlobSet, scan: &ScanResult, ctl: &C
                             snapshots.iter().find_map(|s| s.map(&abs)).and_then(|m| open(&m).ok())
                         }
                         Err(e) => {
+                            if is_locked(&e) {
+                                summary.hint(if group.as_deref().map_or(false, |g| g.starts_with("browsers/")) { help::BROWSER_LOCKED } else { help::FILES_LOCKED });
+                            }
                             summary.skipped.push((abs.clone(), if is_locked(&e) { "locked or access denied".into() } else { e.to_string() }));
                             None
                         }
@@ -381,6 +385,7 @@ fn write_archive(opts: &BackupOptions, set: &GlobSet, scan: &ScanResult, ctl: &C
                     let Some(f) = file.as_mut() else {
                         if opts.use_vss {
                             summary.skipped.push((abs.clone(), "locked even with shadow copy".into()));
+                            summary.hint(if group.as_deref().map_or(false, |g| g.starts_with("browsers/")) { help::BROWSER_LOCKED } else { help::FILES_LOCKED_VSS });
                         }
                         continue;
                     };

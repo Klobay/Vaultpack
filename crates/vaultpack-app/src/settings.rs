@@ -9,11 +9,18 @@ pub struct Settings {
     pub theme: i32,
     pub language: i32,
     pub policy: i32,
+    /// Look for a new version at start. Missing in settings files from before it existed.
+    #[serde(default = "yes")]
+    pub auto_update: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { out_dir: String::new(), level: 1, excludes: vaultpack_core::default_excludes().join(", "), theme: 0, language: 0, policy: 0 }
+        Settings { out_dir: String::new(), level: 1, excludes: vaultpack_core::default_excludes().join(", "), theme: 0, language: 0, policy: 0, auto_update: true }
     }
 }
 

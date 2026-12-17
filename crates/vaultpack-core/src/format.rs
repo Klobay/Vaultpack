@@ -149,11 +149,28 @@ pub struct Summary {
     pub bytes: u64,
     pub manual_programs: Vec<crate::presets::Program>,
     pub output: Option<std::path::PathBuf>,
+    /// Short fix-it tips, one per cause (not per file), shown above the item list. Only added
+    /// together with a skipped item, a failure or a warning, never on a clean run.
+    pub help: Vec<crate::help::Hint>,
 }
 
 impl Summary {
+    /// Adds an explanation once, however many items it applies to.
+    pub fn hint(&mut self, hint: crate::help::Hint) {
+        if !self.help.contains(&hint) {
+            self.help.push(hint);
+        }
+    }
+
     pub fn log(&self) -> String {
         let mut s = format!("Processed: {}\nBytes: {}\nSkipped: {}\nFailed: {}\n", self.done, self.bytes, self.skipped.len(), self.failed.len());
+        if !self.help.is_empty() {
+            s.push_str("\nHow to fix:\n");
+            for h in &self.help {
+                s.push_str(&format!("- {}\n", h.en));
+            }
+            s.push('\n');
+        }
         for (p, r) in &self.skipped {
             s.push_str(&format!("SKIPPED  {}  ({})\n", p, r));
         }

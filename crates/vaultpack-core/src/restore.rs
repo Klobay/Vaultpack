@@ -2,9 +2,10 @@ use crate::error::{Result, VaultError};
 use crate::format::*;
 use crate::fsmeta;
 use crate::paths::{is_protected, resolve, to_long, Env, Remap};
-use crate::presets::{self, Program};
+use crate::help;
+use crate::presets::{self, InstallOutcome, Program};
 use crate::sys::System;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -70,6 +71,22 @@ fn read_all(f: &mut File, archive: &Archive, e: &Entry) -> Result<Vec<u8>> {
     Ok(data)
 }
 
+/// An error as the user should read it: the message without the internal category prefix.
+fn reason_of(err: &VaultError) -> String {
+    match err {
+        VaultError::System(m) => m.clone(),
+        VaultError::Io(io) if io.kind() == std::io::ErrorKind::PermissionDenied => "access denied - try running as administrator".into(),
+        other => other.to_string(),
+    }
+}
+
+fn fail(summary: &mut Summary, shown: String, err: &VaultError) {
+    if matches!(err, VaultError::Io(io) if io.kind() == std::io::ErrorKind::PermissionDenied) {
+        summary.hint(help::ACCESS_DENIED);
+    }
+    summary.failed.push((shown, reason_of(err)));
+}
+
 fn is_group(e: &Entry, prefix: &str) -> bool {
     e.group.as_deref().map_or(false, |g| g.starts_with(prefix))
 }
@@ -87,6 +104,8 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
     let mut index = 0u64;
     let mut dirs: Vec<(PathBuf, usize)> = Vec::new();
     let mut programs: Vec<Program> = Vec::new();
+    // Firefox-family profile folders that were restored, by the folder holding profiles.ini.
+    let mut gecko: BTreeMap<PathBuf, (&'static str, BTreeSet<String>)> = BTreeMap::new();
 
     let mut order = chosen.clone();
     order.sort_by_key(|&i| match archive.manifest.entries[i].kind {
@@ -112,11 +131,15 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
                 let name = e.path.rsplit('/').next().unwrap_or("wifi").trim_end_matches(".xml").to_string();
                 if !elevated {
                     summary.skipped.push((format!("Wi-Fi: {}", name), "requires administrator rights".into()));
+                    summary.hint(help::WIFI_NEEDS_ADMIN);
                     continue;
                 }
                 match presets::import_wifi(opts.system.as_ref(), &name, &data, &opts.scratch) {
                     Ok(()) => summary.done += 1,
-                    Err(err) => summary.failed.push((format!("Wi-Fi: {}", name), err.to_string())),
+                    Err(err) => {
+                        summary.failed.push((format!("Wi-Fi: {}", name), reason_of(&err)));
+                        summary.hint(help::WIFI_IMPORT_FAILED);
+                    }
                 }
             } else if is_group(e, "programs/") {
                 if let Ok(p) = serde_json::from_slice::<Program>(&data) {
@@ -129,7 +152,22 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
         let shown = target.display().to_string();
         if opts.remap.root.is_none() && is_protected(&opts.env, &shown) && !elevated {
             summary.skipped.push((shown, "protected location - run as administrator".into()));
+            summary.hint(help::PROTECTED);
             continue;
+        }
+        if let Some(g) = e.group.as_deref().and_then(|g| g.strip_prefix("browsers/")) {
+            let (browser, profile) = g.split_once('/').unwrap_or((g, ""));
+            match presets::gecko_image(browser) {
+                // Only a restore to the original places can be registered with the browser.
+                Some(image) if opts.remap.root.is_none() => {
+                    if let Some(dir) = target.ancestors().find(|a| a.file_name().map_or(false, |n| n.to_string_lossy() == profile) && a.parent().and_then(|p| p.file_name()).map_or(false, |n| n.to_string_lossy().eq_ignore_ascii_case("Profiles"))) {
+                        if let Some(base) = dir.parent().and_then(|p| p.parent()) {
+                            gecko.entry(base.to_path_buf()).or_insert((image, BTreeSet::new())).1.insert(profile.to_string());
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
         let long = to_long(target.clone());
         match e.kind {
@@ -139,7 +177,7 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
                         dirs.push((long, i));
                         summary.done += 1;
                     }
-                    Err(err) => summary.failed.push((shown, err.to_string())),
+                    Err(err) => fail(&mut summary, shown, &err.into()),
                 }
             }
             EntryKind::Symlink | EntryKind::Junction => {
@@ -148,11 +186,12 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
                 }
                 if long.symlink_metadata().is_ok() {
                     summary.skipped.push((shown, "already exists".into()));
+                    summary.hint(help::EXISTS);
                     continue;
                 }
                 match make_link(opts.system.as_ref(), e, &long) {
                     Ok(()) => summary.done += 1,
-                    Err(err) => summary.failed.push((shown, err.to_string())),
+                    Err(err) => fail(&mut summary, shown, &err),
                 }
             }
             EntryKind::File => {
@@ -163,6 +202,7 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
                     match opts.policy {
                         ConflictPolicy::Skip => {
                             summary.skipped.push((shown, "already exists".into()));
+                            summary.hint(help::EXISTS);
                             done_bytes += e.size;
                             continue;
                         }
@@ -171,6 +211,7 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
                             let existing = fs::metadata(&dest).map(|m| fsmeta::nanos(m.modified())).unwrap_or(0);
                             if existing >= e.modified {
                                 summary.skipped.push((shown, "existing file is newer or same age".into()));
+                                summary.hint(help::EXISTS);
                                 done_bytes += e.size;
                                 continue;
                             }
@@ -180,7 +221,7 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
                 }
                 if let Some(parent) = dest.parent() {
                     if let Err(err) = fs::create_dir_all(parent) {
-                        summary.failed.push((shown, err.to_string()));
+                        fail(&mut summary, shown, &err.into());
                         continue;
                     }
                 }
@@ -228,11 +269,7 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
                     }
                     Err(err) => {
                         let _ = fs::remove_file(&tmp);
-                        let reason = match &err {
-                            VaultError::Io(io) if io.kind() == std::io::ErrorKind::PermissionDenied => "access denied - try running as administrator".to_string(),
-                            other => other.to_string(),
-                        };
-                        summary.failed.push((shown, reason));
+                        fail(&mut summary, shown, &err);
                     }
                 }
             }
@@ -243,18 +280,54 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
         fsmeta::set_times(&p, e.modified, e.accessed);
         fsmeta::set_attrs(&p, e.attrs);
     }
+    for (base, (image, folders)) in &gecko {
+        let folders: Vec<String> = folders.iter().filter(|f| base.join("Profiles").join(f).is_dir()).cloned().collect();
+        if folders.is_empty() {
+            continue;
+        }
+        match presets::register_gecko_profiles(base, &folders) {
+            Ok(()) => {
+                if opts.system.process_running(image) {
+                    summary.warnings.push(format!("{} was open during the restore", image));
+                    summary.hint(help::FIREFOX_RUNNING);
+                }
+            }
+            Err(err) => {
+                summary.failed.push((base.join("profiles.ini").display().to_string(), reason_of(&err)));
+                summary.hint(help::FIREFOX_REGISTER_FAILED);
+            }
+        }
+    }
     if !programs.is_empty() {
         let _ = tx.send(Event::Status("Installing programs".into()));
+        let mut winget_missing = false;
         for p in programs {
             ctl.checkpoint()?;
             let _ = tx.send(Event::File { name: p.name.clone(), index, total: files });
-            if p.winget_id.is_some() {
-                match presets::install_program(opts.system.as_ref(), &p) {
-                    Ok(()) => summary.done += 1,
-                    Err(err) => summary.failed.push((p.name.clone(), err.to_string())),
-                }
-            } else {
+            if p.winget_id.is_none() || winget_missing {
                 summary.manual_programs.push(p);
+                continue;
+            }
+            match presets::install_program(opts.system.as_ref(), &p) {
+                Ok(InstallOutcome::Installed) => summary.done += 1,
+                // Already there (or newer): nothing to do, and not a problem.
+                Ok(InstallOutcome::AlreadyInstalled) => summary.done += 1,
+                Ok(InstallOutcome::NeedsRestart) => {
+                    summary.done += 1;
+                    summary.warnings.push(format!("{} needs a restart to finish installing", p.name));
+                    summary.hint(help::WINGET_RESTART);
+                }
+                Err(VaultError::Io(io)) if io.kind() == std::io::ErrorKind::NotFound => {
+                    // No winget on this PC: every remaining program needs a manual install.
+                    winget_missing = true;
+                    summary.failed.push((p.name.clone(), "winget is not installed".into()));
+                    summary.manual_programs.push(p);
+                    summary.hint(help::WINGET_MISSING);
+                }
+                Err(err) => {
+                    summary.failed.push((p.name.clone(), reason_of(&err)));
+                    summary.hint(help::WINGET_FAILED);
+                }
             }
         }
     }

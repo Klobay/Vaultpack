@@ -21,7 +21,7 @@
 
 ## Why Vaultpack
 
-Reinstalling Windows means hunting down your documents, re-adding Wi-Fi passwords, signing back into browsers and remembering which programs you had. Vaultpack gathers all of that into a single `.vpk` file. On the fresh install you open that file, choose what to bring back, and Vaultpack puts every file where it belongs, even if your user name or drive letters changed.
+Reinstalling Windows means hunting down your documents, re-adding Wi-Fi passwords, signing back into browsers and remembering which programs you had. Vaultpack gathers all of that into a single `.vpk` file. On the fresh install you open that file, choose what to bring back, and Vaultpack puts every file where it belongs, even if your user name changed.
 
 - **One file.** Everything lands in one `.vpk` archive you can keep on a USB drive or in the cloud.
 - **Verified.** Each file is hashed when it is packed and checked again when it is restored.
@@ -32,7 +32,7 @@ Reinstalling Windows means hunting down your documents, re-adding Wi-Fi password
 
 | 1. Pick | 2. Pack | 3. Restore |
 |---|---|---|
-| Drop files and folders on the window, then switch on browser profiles, Wi-Fi networks or installed programs. | Choose a compression level and an optional password. Vaultpack writes the archive and verifies it before it is renamed into place. | On the new PC, open the `.vpk`, tick what you want back, remap drives if needed, and restore. Every file is hash-checked. |
+| Drop files and folders on the window, then switch on browser profiles, Wi-Fi networks or installed programs. | Choose a compression level and an optional password. Vaultpack writes the archive and verifies it before it is renamed into place. | On the new PC, open the `.vpk`, tick what you want back, pick where it goes, and restore. Every file is hash-checked. |
 
 <table>
   <tr>
@@ -68,7 +68,7 @@ Reinstalling Windows means hunting down your documents, re-adding Wi-Fi password
 ### Restore
 - Archive tree with tri-state checkboxes, sizes, search, select all, deselect all and invert
 - Paths such as `%USERPROFILE%` and `%APPDATA%` resolve for the current user automatically
-- Restore to the original paths or to another folder, and remap drive letters (for example `D:` to `E:`)
+- Restore to the original paths or to another folder
 - When a file already exists: keep both, overwrite, skip, or overwrite only if older
 - Timestamps, attributes and empty folders are restored
 - Protected locations are detected, with a one-click relaunch as administrator
@@ -78,6 +78,7 @@ Reinstalling Windows means hunting down your documents, re-adding Wi-Fi password
 - Frameless window with dark, light and system themes
 - English and Arabic, with a fully mirrored right-to-left layout
 - Progress screen with speed, time left, file count, pause and cancel; all work runs off the UI thread
+- Updates itself: checks GitHub releases at start (can be turned off in Settings), downloads and verifies the new version, then restarts into it
 
 ## Download
 
@@ -141,6 +142,16 @@ cargo test -p vaultpack-core
 ```
 
 The core tests cover encrypted and plain round trips, wrong passwords, corrupted archives, conflict policies, path tokens and drive remapping, protected locations, long and Unicode paths, symlinks, and mocked browser, Wi-Fi and program presets.
+
+### Releasing an update
+
+The app offers an update when the latest GitHub release is newer than its own version.
+
+1. Raise `version` in the root `Cargo.toml` (for example `1.3.0` to `1.4.0`).
+2. Run `build.ps1`. It writes `Vaultpack-Setup.exe`, `Vaultpack-Portable.exe` and `SHA256SUMS.txt` to `dist\`.
+3. Create a GitHub release tagged `v` plus that version (`v1.4.0`) and attach all three files.
+
+Keep the file names: the app looks for them by name and refuses any download whose checksum is not in `SHA256SUMS.txt`. An installed copy runs the new installer silently (Windows asks for administrator permission once); a portable copy replaces its own exe. Both restart into the new version.
 
 ## Project layout
 
