@@ -6,7 +6,7 @@
 
 **Pack your files, browser profiles, Wi-Fi networks and program list into one archive.<br>Restore them to the right places after you reinstall Windows.**
 
-[![Download](https://img.shields.io/github/v/release/OWNER/REPO?label=download&color=d9b24c)](../../releases/latest)
+[![Download](https://img.shields.io/github/v/release/Klobay/Vaultpack?label=download&color=d9b24c)](https://github.com/Klobay/Vaultpack/releases/latest)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-1f1f22)
 ![Rust](https://img.shields.io/badge/built%20with-Rust-1f1f22)
 ![License: MIT](https://img.shields.io/badge/license-MIT-1f1f22)
@@ -82,7 +82,7 @@ Reinstalling Windows means hunting down your documents, re-adding Wi-Fi password
 
 ## Download
 
-Get the latest release from the [Releases page](../../releases/latest):
+Get the latest release from the [Releases page](https://github.com/Klobay/Vaultpack/releases/latest):
 
 | File | Use it when |
 |---|---|
@@ -107,7 +107,7 @@ Requires Windows 10 or 11, 64-bit.
 **Requirements:** [Rust](https://rustup.rs) stable 1.95 or newer with the MSVC toolchain, and [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the *Desktop development with C++* workload. [NSIS](https://nsis.sourceforge.io) is only needed for the installer.
 
 ```powershell
-git clone https://github.com/OWNER/REPO.git
+git clone https://github.com/Klobay/Vaultpack.git
 cd REPO
 cargo build --release
 ```
