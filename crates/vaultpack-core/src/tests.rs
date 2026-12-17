@@ -462,3 +462,21 @@ fn firefox_restore_registers_profile() {
     assert!(base.join("Profiles\\ab12.default-release\\places.sqlite").exists());
     assert!(fs::read_to_string(base.join("profiles.ini")).unwrap().contains("Path=Profiles/ab12.default-release"));
 }
+
+#[test]
+fn item_lines_translate_to_arabic() {
+    use crate::help::arabic;
+    assert_eq!(arabic("already exists"), "موجود مسبقًا");
+    assert_eq!(arabic("the program is running; close it and try again (winget code 0x8A150101)"), "البرنامج قيد التشغيل؛ أغلقه وحاول مجددًا (رمز winget 0x8A150101\u{200E})");
+    assert_eq!(arabic("Destination may not have enough free space (120 MiB free, up to 4096 MiB needed)"), "قد لا تكفي المساحة في الوجهة (120\u{200E} ميغابايت متاحة، وقد يلزم حتى 4096\u{200E} ميغابايت)");
+    assert_eq!(arabic("Windows refused it: The Wireless AutoConfig Service (wlansvc) is not running."), "رفضه Windows: The Wireless AutoConfig Service (wlansvc) is not running.\u{200E}");
+    assert_eq!(arabic("firefox.exe was open during the restore"), "كان firefox.exe\u{200E} مفتوحًا أثناء الاستعادة");
+    // Text that is not one of ours (a path, a message from Windows) is left alone.
+    assert_eq!(arabic("C:\\Users\\me\\a.txt"), "C:\\Users\\me\\a.txt");
+    // Every English template the core writes must stay in step with the table.
+    for (code, _) in [(0x8A15_0101u32, ()), (0x8A15_0008, ()), (0x8A15_0010, ()), (0x8A15_0014, ()), (0x8A15_0105, ()), (0x8A15_010F, ())] {
+        let msg = presets::winget_outcome(code as i32, "").unwrap_err().to_string().trim_start_matches("System command failed: ").to_string();
+        assert!(arabic(&msg).contains("رمز winget"), "{}", msg);
+        assert!(!arabic(&msg).starts_with("the "), "{}", msg);
+    }
+}

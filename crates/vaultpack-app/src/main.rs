@@ -809,13 +809,14 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
                 (_, true) => l(app, "Restore finished with warnings", "اكتملت الاستعادة مع تحذيرات"),
             };
             let mut text = String::new();
-            if let Some(o) = &sum.output {
-                text.push_str(&format!("Archive: {}\n", o.display()));
-            }
             // In Arabic each line starts with a right-to-left mark, so a line that opens with a
             // Latin word (such as "Windows" or "Wi-Fi") still reads right to left.
             let ar = app.global::<Theme>().get_rtl();
             let rl = if ar { "\u{200F}" } else { "" };
+            let tr = |s: &str| if ar { vp::help::arabic(s) } else { s.to_string() };
+            if let Some(o) = &sum.output {
+                text.push_str(&format!("{}{} {}\n", rl, l(app, "Archive:", "الأرشيف:"), o.display()));
+            }
             text.push_str(&format!("{}{} {}\n", rl, l(app, "Done:", "تم:"), fmt_count(sum.done)));
             text.push_str(&format!("{}{} {}\n{}{} {}\n\n", rl, l(app, "Skipped:", "تم تخطيه:"), sum.skipped.len(), rl, l(app, "Failed:", "فشل:"), sum.failed.len()));
             if !sum.help.is_empty() {
@@ -827,17 +828,18 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
                 }
                 text.push('\n');
             }
+            let (skip, fail, warn) = if ar { ("تم تخطيه", "فشل", "تحذير") } else { ("SKIPPED ", "FAILED  ", "WARNING ") };
             for (p, r) in sum.skipped.iter().take(200) {
-                text.push_str(&format!("SKIPPED  {}  ({})\n", p, r));
+                text.push_str(&format!("{}{}  {}{}  ({})\n", rl, skip, p, if ar { "\u{200E}" } else { "" }, tr(r)));
             }
             for (p, r) in sum.failed.iter().take(200) {
-                text.push_str(&format!("FAILED   {}  ({})\n", p, r));
+                text.push_str(&format!("{}{}  {}{}  ({})\n", rl, fail, p, if ar { "\u{200E}" } else { "" }, tr(r)));
             }
             for w in &sum.warnings {
-                text.push_str(&format!("WARNING  {}\n", w));
+                text.push_str(&format!("{}{}  {}\n", rl, warn, tr(w)));
             }
             if !sum.manual_programs.is_empty() {
-                text.push_str(&format!("\nManual reinstall needed ({}):\n{}\n", sum.manual_programs.len(), presets::programs_text(&sum.manual_programs)));
+                text.push_str(&format!("\n{}{} ({}):\n{}\n", rl, l(app, "Install these yourself", "ثبّت هذه بنفسك"), sum.manual_programs.len(), presets::programs_text(&sum.manual_programs)));
             }
             let manual = !sum.manual_programs.is_empty();
             {
@@ -859,7 +861,7 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
             let msg = match (cancelled, explain_failure(&raw)) {
                 // The error was itself a tip: show it alone, in the UI language.
                 (false, Some(h)) if raw == h.en => l(app, h.en, &format!("\u{200F}{}", h.ar)),
-                (false, Some(h)) => format!("{}\n\n{}", l(app, h.en, &format!("\u{200F}{}", h.ar)), raw),
+                (false, Some(h)) => format!("{}\n\n{}", l(app, h.en, &format!("\u{200F}{}", h.ar)), l(app, &raw, &vp::help::arabic(&raw))),
                 _ => raw,
             };
             show_summary(app, &title, &msg, false, 2);
