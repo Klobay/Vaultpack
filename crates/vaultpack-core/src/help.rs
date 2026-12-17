@@ -28,11 +28,9 @@ pub const WIFI_IMPORT_FAILED: Hint = h("Wi-Fi not added: install the Wi-Fi drive
 pub const WINGET_MISSING: Hint = h("winget missing: update App Installer in Microsoft Store, then restore programs again.", "winget غير موجود: حدّث App Installer من Microsoft Store ثم استعد البرامج مجددًا.");
 pub const WINGET_FAILED: Hint = h("Some programs didn't install. The reason is next to each one.", "لم تُثبَّت بعض البرامج. السبب مذكور بجانب كل برنامج.");
 pub const WINGET_RESTART: Hint = h("Restart Windows to finish installing some programs.", "أعد تشغيل Windows لإكمال تثبيت بعض البرامج.");
-pub const PROGRAMS_MANUAL: Hint = h("Some programs aren't in winget. Use Export programs and install them yourself.", "بعض البرامج غير متوفرة في winget. استخدم تصدير البرامج وثبّتها يدويًا.");
 pub const BROWSER_LOCKED: Hint = h("Browser was open, so some files were skipped. Close it and back up again.", "كان المتصفح مفتوحًا فتم تخطي بعض الملفات. أغلقه وأعد النسخ.");
 pub const FILES_LOCKED: Hint = h("Some files were in use. Close that program, or relaunch as admin.", "بعض الملفات كانت قيد الاستخدام. أغلق البرنامج أو أعد التشغيل كمسؤول.");
 pub const FILES_LOCKED_VSS: Hint = h("Some files stayed locked. Restart Windows and back up again.", "بقيت بعض الملفات مقفلة. أعد تشغيل Windows وأعد النسخ.");
-pub const CHROMIUM_SECRETS: Hint = h("New Windows? Browser passwords won't carry over. Sign in to browser sync.", "Windows جديد؟ كلمات مرور المتصفح لن تنتقل. سجّل الدخول إلى المزامنة في المتصفح.");
 pub const FIREFOX_REGISTER_FAILED: Hint = h("Firefox may open empty. Add the restored profile in about:profiles.", "قد يفتح Firefox فارغًا. أضف الملف المستعاد من about:profiles.");
 pub const FIREFOX_RUNNING: Hint = h("Firefox was open. Close it and restore Firefox again.", "كان Firefox مفتوحًا. أغلقه واستعده مجددًا.");
 pub const PROTECTED: Hint = h("Protected folders skipped. Relaunch as admin and restore again.", "تم تخطي مجلدات محمية. أعد التشغيل كمسؤول واستعد مجددًا.");
@@ -40,7 +38,7 @@ pub const EXISTS: Hint = h("Existing files were kept. Choose Overwrite to replac
 pub const ACCESS_DENIED: Hint = h("Access denied. Relaunch as admin, or pick a folder you own.", "تم رفض الوصول. أعد التشغيل كمسؤول أو اختر مجلدًا تملكه.");
 
 /// Every hint, for recognising one that travelled as plain text (such as a job error).
-pub const ALL: [Hint; 17] = [WIFI_EXPORT_FAILED, WIFI_NONE, WIFI_NEEDS_ADMIN, WIFI_IMPORT_FAILED, WINGET_MISSING, WINGET_FAILED, WINGET_RESTART, PROGRAMS_MANUAL, BROWSER_LOCKED, FILES_LOCKED, FILES_LOCKED_VSS, CHROMIUM_SECRETS, FIREFOX_REGISTER_FAILED, FIREFOX_RUNNING, PROTECTED, EXISTS, ACCESS_DENIED];
+pub const ALL: [Hint; 15] = [WIFI_EXPORT_FAILED, WIFI_NONE, WIFI_NEEDS_ADMIN, WIFI_IMPORT_FAILED, WINGET_MISSING, WINGET_FAILED, WINGET_RESTART, BROWSER_LOCKED, FILES_LOCKED, FILES_LOCKED_VSS, FIREFOX_REGISTER_FAILED, FIREFOX_RUNNING, PROTECTED, EXISTS, ACCESS_DENIED];
 
 /// English reasons and warnings that appear on summary item lines, with their Arabic. `{}` marks
 /// a part that is kept (a path, a number, tool output); it is itself translated if it matches.
@@ -60,6 +58,7 @@ const LINES: &[(&str, &str)] = &[
     ("Destination may not have enough free space ({} MiB free, up to {} MiB needed)", "قد لا تكفي المساحة في الوجهة ({} ميغابايت متاحة، وقد يلزم حتى {} ميغابايت)"),
     ("Destination is on the same drive ({}:) as the source - a drive failure would lose both", "الوجهة على نفس قرص المصدر ({}:) - تلف القرص يُفقد الاثنين"),
     ("{} was open during the restore", "كان {} مفتوحًا أثناء الاستعادة"),
+    ("{} needs a restart to finish installing", "يحتاج {} إلى إعادة التشغيل لإكمال التثبيت"),
     ("already exists", "موجود مسبقًا"),
     ("existing file is newer or same age", "الملف الموجود أحدث أو بنفس العمر"),
     ("requires administrator rights", "يتطلب صلاحيات المسؤول"),

@@ -149,8 +149,8 @@ pub struct Summary {
     pub bytes: u64,
     pub manual_programs: Vec<crate::presets::Program>,
     pub output: Option<std::path::PathBuf>,
-    /// Short fix-it tips, one per cause (not per file), shown above the item list. Some are notes
-    /// that do not count as a problem.
+    /// Short fix-it tips, one per cause (not per file), shown above the item list. Only added
+    /// together with a skipped item, a failure or a warning, never on a clean run.
     pub help: Vec<crate::help::Hint>,
 }
 

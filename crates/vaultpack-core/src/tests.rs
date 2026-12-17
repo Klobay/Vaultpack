@@ -374,7 +374,6 @@ fn programs_without_winget_go_manual() {
     let s = run_restore(&arc, &ropts(d.path(), Arc::new(Bare)), &ctl, &tx).unwrap();
     assert_eq!(s.manual_programs.len(), 2);
     assert!(s.help.iter().any(|h| *h == crate::help::WINGET_MISSING));
-    assert!(s.help.iter().any(|h| *h == crate::help::PROGRAMS_MANUAL));
 }
 
 #[test]
@@ -479,4 +478,25 @@ fn item_lines_translate_to_arabic() {
         assert!(arabic(&msg).contains("رمز winget"), "{}", msg);
         assert!(!arabic(&msg).starts_with("the "), "{}", msg);
     }
+}
+
+/// A clean run must carry no tips and no warnings, whatever presets it included.
+#[test]
+fn clean_runs_have_no_tips() {
+    let d = tempfile::tempdir().unwrap();
+    let ud = d.path().join("src/Default");
+    fs::create_dir_all(&ud).unwrap();
+    fs::write(ud.join("Bookmarks"), "{}").unwrap();
+    let sys = mock(true);
+    let mut src = vec![Source::Path { path: ud.clone(), group: Some("browsers/Chrome/Default".into()) }];
+    src.push(Source::Virtual { name: "Git.json".into(), data: serde_json::to_vec(&Program { name: "Git".into(), version: "2".into(), publisher: String::new(), winget_id: Some("Git.Git".into()) }).unwrap(), group: "programs/Git".into() });
+    let dest = d.path().join("c.vpk");
+    let (tx, _rx) = mpsc::channel();
+    let ctl = Control::new();
+    let b = run_backup(&opts(src, &dest, None, sys.clone()), &ctl, &tx).unwrap();
+    assert!(b.help.is_empty() && b.skipped.is_empty() && b.failed.is_empty(), "{:?}", b.help);
+    let arc = open(&dest, None).unwrap();
+    let s = run_restore(&arc, &ropts(&d.path().join("out"), sys), &ctl, &tx).unwrap();
+    assert!(s.help.is_empty(), "{:?}", s.help);
+    assert!(s.warnings.is_empty() && s.skipped.is_empty() && s.failed.is_empty());
 }

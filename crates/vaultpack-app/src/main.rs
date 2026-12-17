@@ -819,7 +819,8 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
             }
             text.push_str(&format!("{}{} {}\n", rl, l(app, "Done:", "تم:"), fmt_count(sum.done)));
             text.push_str(&format!("{}{} {}\n{}{} {}\n\n", rl, l(app, "Skipped:", "تم تخطيه:"), sum.skipped.len(), rl, l(app, "Failed:", "فشل:"), sum.failed.len()));
-            if !sum.help.is_empty() {
+            // Tips only when something actually went wrong; a clean run shows none.
+            if issues && !sum.help.is_empty() {
                 text.push_str(&format!("{}{}\n", rl, l(app, "How to fix:", "طريقة الحل:")));
                 // A bullet before the mark would turn the line back to left-to-right, so Arabic
                 // lines go without one.

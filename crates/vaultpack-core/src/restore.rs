@@ -106,7 +106,6 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
     let mut programs: Vec<Program> = Vec::new();
     // Firefox-family profile folders that were restored, by the folder holding profiles.ini.
     let mut gecko: BTreeMap<PathBuf, (&'static str, BTreeSet<String>)> = BTreeMap::new();
-    let mut chromium = false;
 
     let mut order = chosen.clone();
     order.sort_by_key(|&i| match archive.manifest.entries[i].kind {
@@ -167,8 +166,7 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
                         }
                     }
                 }
-                Some(_) => {}
-                None => chromium = true,
+                _ => {}
             }
         }
         let long = to_long(target.clone());
@@ -300,9 +298,6 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
             }
         }
     }
-    if chromium {
-        summary.hint(help::CHROMIUM_SECRETS);
-    }
     if !programs.is_empty() {
         let _ = tx.send(Event::Status("Installing programs".into()));
         let mut winget_missing = false;
@@ -319,6 +314,7 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
                 Ok(InstallOutcome::AlreadyInstalled) => summary.done += 1,
                 Ok(InstallOutcome::NeedsRestart) => {
                     summary.done += 1;
+                    summary.warnings.push(format!("{} needs a restart to finish installing", p.name));
                     summary.hint(help::WINGET_RESTART);
                 }
                 Err(VaultError::Io(io)) if io.kind() == std::io::ErrorKind::NotFound => {
@@ -333,9 +329,6 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
                     summary.hint(help::WINGET_FAILED);
                 }
             }
-        }
-        if summary.manual_programs.iter().any(|p| p.winget_id.is_none()) {
-            summary.hint(help::PROGRAMS_MANUAL);
         }
     }
     let _ = tx.send(Event::Bytes { done: total, total, file_done: 0, file_total: 0 });
