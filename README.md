@@ -151,6 +151,8 @@ The app offers an update when the latest GitHub release is newer than its own ve
 2. Run `build.ps1`. It writes `Vaultpack-Setup.exe`, `Vaultpack-Portable.exe` and `SHA256SUMS.txt` to `dist\`.
 3. Create a GitHub release tagged `v` plus that version (`v1.4.0`) and attach all three files.
 
+To try an update before publishing it, put the release in a separate public test repository and start the app with `$env:VAULTPACK_UPDATE_FEED = "https://api.github.com/repos/<owner>/<test-repo>/releases/latest"`.
+
 Keep the file names: the app looks for them by name and refuses any download whose checksum is not in `SHA256SUMS.txt`. An installed copy runs the new installer silently (Windows asks for administrator permission once); a portable copy replaces its own exe. Both restart into the new version.
 
 ## Project layout

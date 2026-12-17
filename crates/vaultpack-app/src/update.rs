@@ -155,8 +155,14 @@ pub fn check_at(api: &str, current: &str) -> Result<Option<Release>, Text> {
     Ok(Some(Release { version: tag.trim_start_matches(['v', 'V']).to_string(), assets }))
 }
 
+/// The release feed to ask. `VAULTPACK_UPDATE_FEED` points the app at another feed (for example
+/// a test repository's `.../releases/latest`) to try an update without publishing it here.
+pub fn feed() -> String {
+    std::env::var("VAULTPACK_UPDATE_FEED").ok().filter(|v| v.starts_with("http")).unwrap_or_else(|| API.to_string())
+}
+
 pub fn check() -> Result<Option<Release>, Text> {
-    check_at(API, env!("CARGO_PKG_VERSION"))
+    check_at(&feed(), env!("CARGO_PKG_VERSION"))
 }
 
 enum Fail {
