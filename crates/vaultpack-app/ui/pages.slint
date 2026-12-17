@@ -903,7 +903,7 @@ export component ProgressView inherits Rectangle {
                 clip: true;
                 ScrollView {
                     content-height: log.preferred-height + 32px;
-                    log := Text { text: App.summary-text; color: Theme.text; font-size: 14px; font-family: "Consolas"; wrap: word-wrap; width: parent.width - 40px; x: 20px; y: 16px; }
+                    log := Text { text: App.summary-text; color: Theme.text; font-size: 14px; font-family: "Consolas"; wrap: word-wrap; horizontal-alignment: Theme.start; width: parent.width - 40px; x: 20px; y: 16px; }
                 }
             }
             HorizontalLayout {

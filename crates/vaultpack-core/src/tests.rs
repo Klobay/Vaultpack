@@ -357,7 +357,7 @@ fn wifi_restore_without_admin_explains() {
     let arc = open(&dest, None).unwrap();
     let s = run_restore(&arc, &ropts(d.path(), mock(false)), &ctl, &tx).unwrap();
     assert_eq!(s.skipped.len(), 1);
-    assert!(s.help.iter().any(|h| h == crate::help::WIFI_NEEDS_ADMIN));
+    assert!(s.help.iter().any(|h| *h == crate::help::WIFI_NEEDS_ADMIN));
 }
 
 #[test]
@@ -373,8 +373,8 @@ fn programs_without_winget_go_manual() {
     let arc = open(&dest, None).unwrap();
     let s = run_restore(&arc, &ropts(d.path(), Arc::new(Bare)), &ctl, &tx).unwrap();
     assert_eq!(s.manual_programs.len(), 2);
-    assert!(s.help.iter().any(|h| h == crate::help::WINGET_MISSING));
-    assert!(s.help.iter().any(|h| h == crate::help::PROGRAMS_MANUAL));
+    assert!(s.help.iter().any(|h| *h == crate::help::WINGET_MISSING));
+    assert!(s.help.iter().any(|h| *h == crate::help::PROGRAMS_MANUAL));
 }
 
 #[test]

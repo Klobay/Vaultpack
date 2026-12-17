@@ -493,8 +493,8 @@ fn wifi_scratch(env: &vp::Env) -> PathBuf {
 
 /// Collects what to back up. Problems with the optional parts (such as no Wi-Fi on this PC) do
 /// not stop the backup: they come back as (warning, explanation) pairs for the summary.
-fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi: bool, programs: Option<Option<Vec<Program>>>, sys: &dyn System, env: &vp::Env, tx: &Sender<Event>) -> Result<(Vec<Source>, Vec<(String, &'static str)>), VaultError> {
-    let mut notes: Vec<(String, &'static str)> = Vec::new();
+fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi: bool, programs: Option<Option<Vec<Program>>>, sys: &dyn System, env: &vp::Env, tx: &Sender<Event>) -> Result<(Vec<Source>, Vec<(String, vp::help::Hint)>), VaultError> {
+    let mut notes: Vec<(String, vp::help::Hint)> = Vec::new();
     let mut sources: Vec<Source> = items.into_iter().map(|p| Source::Path { path: p, group: None }).collect();
     for b in browsers {
         let group = b.group();
@@ -587,7 +587,8 @@ fn start_backup(app: &VaultpackWindow, st: &Shared) {
             let (sources, notes) = gather_sources(items, browsers, want_wifi, programs, sys.as_ref(), &env, &tx)?;
             if sources.is_empty() {
                 // Only Wi-Fi was chosen and there was nothing to save: say why instead of writing an empty archive.
-                return Err(VaultError::System(notes.iter().map(|(_, h)| *h).collect::<Vec<_>>().join("\n\n")));
+                // The hint's English text travels as the error; finish() shows it in the UI language.
+                return Err(VaultError::System(notes.first().map_or("", |(_, h)| h.en).to_string()));
             }
             let opts = BackupOptions { sources, destination: dest, level, password: pw, excludes, use_vss: elevated, verify: true, env, system: sys };
             let mut sum = vp::run_backup(&opts, &ctl, &tx)?;
@@ -811,13 +812,20 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
             if let Some(o) = &sum.output {
                 text.push_str(&format!("Archive: {}\n", o.display()));
             }
-            text.push_str(&format!("Restored/archived: {}\n", sum.done));
-            text.push_str(&format!("Skipped: {}\nFailed: {}\n\n", sum.skipped.len(), sum.failed.len()));
+            // In Arabic each line starts with a right-to-left mark, so a line that opens with a
+            // Latin word (such as "Windows" or "Wi-Fi") still reads right to left.
+            let ar = app.global::<Theme>().get_rtl();
+            let rl = if ar { "\u{200F}" } else { "" };
+            text.push_str(&format!("{}{} {}\n", rl, l(app, "Done:", "تم:"), fmt_count(sum.done)));
+            text.push_str(&format!("{}{} {}\n{}{} {}\n\n", rl, l(app, "Skipped:", "تم تخطيه:"), sum.skipped.len(), rl, l(app, "Failed:", "فشل:"), sum.failed.len()));
             if !sum.help.is_empty() {
-                text.push_str(&l(app, "What happened and how to fix it:\n", "ما الذي حدث وكيف تصلحه:\n"));
+                text.push_str(&format!("{}{}\n", rl, l(app, "How to fix:", "طريقة الحل:")));
+                // A bullet before the mark would turn the line back to left-to-right, so Arabic
+                // lines go without one.
                 for h in &sum.help {
-                    text.push_str(&format!("\u{2022} {}\n\n", h));
+                    text.push_str(&if ar { format!("{}{}\n", rl, h.ar) } else { format!("\u{2022} {}\n", h.en) });
                 }
+                text.push('\n');
             }
             for (p, r) in sum.skipped.iter().take(200) {
                 text.push_str(&format!("SKIPPED  {}  ({})\n", p, r));
@@ -847,9 +855,12 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
                 (false, Job::Backup) => l(app, "Backup failed", "فشل النسخ"),
                 (false, _) => l(app, "Restore failed", "فشلت الاستعادة"),
             };
-            let msg = match (cancelled, explain_failure(&msg)) {
-                (false, Some(why)) => format!("{}\n\n{}", why, msg.trim_start_matches("System command failed: ")),
-                _ => msg.trim_start_matches("System command failed: ").to_string(),
+            let raw = msg.trim_start_matches("System command failed: ").to_string();
+            let msg = match (cancelled, explain_failure(&raw)) {
+                // The error was itself a tip: show it alone, in the UI language.
+                (false, Some(h)) if raw == h.en => l(app, h.en, &format!("\u{200F}{}", h.ar)),
+                (false, Some(h)) => format!("{}\n\n{}", l(app, h.en, &format!("\u{200F}{}", h.ar)), raw),
+                _ => raw,
             };
             show_summary(app, &title, &msg, false, 2);
             st.borrow_mut().last_log = msg;
@@ -859,20 +870,25 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
 
 /// Plain-language cause and fix for an error that stopped a whole backup or restore. The raw
 /// message is still shown under it for support.
-fn explain_failure(msg: &str) -> Option<&'static str> {
+fn explain_failure(msg: &str) -> Option<vp::help::Hint> {
+    use vp::help::Hint;
+    // A tip that was sent as the error itself (for example: only Wi-Fi was chosen and there was none).
+    if let Some(h) = vp::help::ALL.iter().find(|h| msg.contains(h.en)) {
+        return Some(*h);
+    }
     let m = msg.to_lowercase();
     Some(if m.contains("os error 112") || m.contains("os error 39") || m.contains("not enough space") {
-        "The destination drive is full. Free up space or choose a drive with more room, then try again."
+        Hint { en: "Drive is full. Free some space or pick another drive.", ar: "القرص ممتلئ. وفّر مساحة أو اختر قرصًا آخر." }
     } else if m.contains("os error 5)") || m.contains("access is denied") || m.contains("permission denied") {
-        "Windows denied access to the destination. Choose a folder you own (such as Documents or an external drive), or restart Vaultpack as administrator."
+        Hint { en: "No access to that folder. Pick another one, or relaunch as admin.", ar: "لا يمكن الوصول إلى هذا المجلد. اختر مجلدًا آخر أو أعد التشغيل كمسؤول." }
     } else if m.contains("os error 3)") || m.contains("os error 2)") || m.contains("os error 21") {
-        "A folder or drive Vaultpack needed is no longer there. Check that the drive is still connected, then try again."
+        Hint { en: "Drive or folder not found. Reconnect it and try again.", ar: "القرص أو المجلد غير موجود. أعد توصيله وحاول مجددًا." }
     } else if m.contains("os error 32") || m.contains("os error 33") {
-        "Another program is using a file Vaultpack needs. Close other programs (including antivirus scans of the destination) and try again."
+        Hint { en: "A file is in use. Close other programs and try again.", ar: "ملف قيد الاستخدام. أغلق البرامج الأخرى وحاول مجددًا." }
     } else if m.contains("wrong password") {
-        "The password is wrong, or the archive is damaged. Check the password (it is case-sensitive) and try again."
+        Hint { en: "Wrong password (case matters), or the archive is damaged.", ar: "كلمة المرور خاطئة (تراعي حالة الأحرف) أو الأرشيف تالف." }
     } else if m.contains("not a valid vaultpack archive") || m.contains("integrity check failed") {
-        "The archive is damaged or incomplete, for example after an interrupted copy. Copy it again from where it was saved and retry."
+        Hint { en: "Archive is damaged. Copy it again and retry.", ar: "الأرشيف تالف. انسخه مجددًا وحاول." }
     } else {
         return None;
     })
