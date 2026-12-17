@@ -6,7 +6,7 @@
 
 **Pack your files, browser profiles, Wi-Fi networks and program list into one archive.<br>Restore them to the right places after you reinstall Windows.**
 
-[![Download](https://img.shields.io/github/v/release/OWNER/REPO?label=download&color=d9b24c)](../../releases/latest)
+[![Download](https://img.shields.io/github/v/release/Klobay/Vaultpack?label=download&color=d9b24c)](../../releases/latest)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-1f1f22)
 ![Rust](https://img.shields.io/badge/built%20with-Rust-1f1f22)
 ![License: MIT](https://img.shields.io/badge/license-MIT-1f1f22)
