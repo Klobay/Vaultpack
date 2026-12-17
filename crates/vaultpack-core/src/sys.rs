@@ -3,6 +3,16 @@ use std::process::Command;
 
 pub trait System: Send + Sync {
     fn run(&self, program: &str, args: &[&str]) -> Result<String>;
+    /// Runs a program and returns its exit code with its output (stdout, then stderr) instead of
+    /// turning a non-zero code into an error, for tools such as winget whose codes carry the
+    /// reason. A program that cannot be started at all is an `Io` error, so a missing tool shows
+    /// up as `NotFound`.
+    fn run_code(&self, program: &str, args: &[&str]) -> Result<(i32, String)> {
+        match self.run(program, args) {
+            Ok(out) => Ok((0, out)),
+            Err(e) => Ok((1, e.to_string())),
+        }
+    }
     fn is_elevated(&self) -> bool;
     fn process_running(&self, image: &str) -> bool;
     fn kill_process(&self, image: &str) -> bool;
@@ -65,6 +75,17 @@ impl System for RealSystem {
             let err = decode_output(&out.stderr);
             Err(VaultError::System(format!("{} exited with {}: {}{}", program, out.status, text.trim(), err.trim())))
         }
+    }
+
+    fn run_code(&self, program: &str, args: &[&str]) -> Result<(i32, String)> {
+        let out = command(program).args(args).output()?;
+        let mut text = decode_output(&out.stdout);
+        let err = decode_output(&out.stderr);
+        if !err.trim().is_empty() {
+            text.push('\n');
+            text.push_str(&err);
+        }
+        Ok((out.status.code().unwrap_or(-1), text))
     }
 
     fn is_elevated(&self) -> bool {

@@ -483,7 +483,18 @@ fn start_job_ui(app: &VaultpackWindow, backup: bool, target: &str) {
     a.set_busy(true);
 }
 
-fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi: bool, programs: Option<Option<Vec<Program>>>, sys: &dyn System, tx: &Sender<Event>) -> Result<Vec<Source>, VaultError> {
+/// Scratch folder for netsh's Wi-Fi XML files. ProgramData is used rather than the user's temp
+/// folder because netsh is given the path as `folder=`/`filename=` and the temp path holds the
+/// user name, which can contain spaces or characters netsh mis-reads. Both callers run elevated.
+fn wifi_scratch(env: &vp::Env) -> PathBuf {
+    let base = env.get("PROGRAMDATA").map(|p| PathBuf::from(p).join("Vaultpack")).unwrap_or_else(std::env::temp_dir);
+    base.join(format!("wifi-{}", std::process::id()))
+}
+
+/// Collects what to back up. Problems with the optional parts (such as no Wi-Fi on this PC) do
+/// not stop the backup: they come back as (warning, explanation) pairs for the summary.
+fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi: bool, programs: Option<Option<Vec<Program>>>, sys: &dyn System, env: &vp::Env, tx: &Sender<Event>) -> Result<(Vec<Source>, Vec<(String, &'static str)>), VaultError> {
+    let mut notes: Vec<(String, &'static str)> = Vec::new();
     let mut sources: Vec<Source> = items.into_iter().map(|p| Source::Path { path: p, group: None }).collect();
     for b in browsers {
         let group = b.group();
@@ -493,10 +504,15 @@ fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi:
     }
     if want_wifi {
         let _ = tx.send(Event::Status("Exporting Wi-Fi profiles".into()));
-        let scratch = std::env::temp_dir().join(format!("vaultpack-wifi-{}", std::process::id()));
-        for w in presets::export_wifi(sys, &scratch)? {
-            let safe: String = w.name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).collect();
-            sources.push(Source::Virtual { name: format!("{}.xml", safe), data: w.xml, group: format!("wifi/{}", safe) });
+        match presets::export_wifi(sys, &wifi_scratch(env)) {
+            Ok(list) if list.is_empty() => notes.push(("Wi-Fi: no saved networks found".into(), vp::help::WIFI_NONE)),
+            Ok(list) => {
+                for w in list {
+                    let safe: String = w.name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).collect();
+                    sources.push(Source::Virtual { name: format!("{}.xml", safe), data: w.xml, group: format!("wifi/{}", safe) });
+                }
+            }
+            Err(e) => notes.push((format!("Wi-Fi not saved: {}", e.to_string().trim_start_matches("System command failed: ")), vp::help::WIFI_EXPORT_FAILED)),
         }
     }
     if let Some(cached) = programs {
@@ -513,7 +529,7 @@ fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi:
             sources.push(Source::Virtual { name: format!("{}.json", safe), data: serde_json::to_vec(&p)?, group: format!("programs/{}", safe) });
         }
     }
-    Ok(sources)
+    Ok((sources, notes))
 }
 
 fn start_backup(app: &VaultpackWindow, st: &Shared) {
@@ -568,9 +584,18 @@ fn start_backup(app: &VaultpackWindow, st: &Shared) {
     let pw = if password.is_empty() { None } else { Some(password) };
     std::thread::spawn(move || {
         let result = (|| {
-            let sources = gather_sources(items, browsers, want_wifi, programs, sys.as_ref(), &tx)?;
+            let (sources, notes) = gather_sources(items, browsers, want_wifi, programs, sys.as_ref(), &env, &tx)?;
+            if sources.is_empty() {
+                // Only Wi-Fi was chosen and there was nothing to save: say why instead of writing an empty archive.
+                return Err(VaultError::System(notes.iter().map(|(_, h)| *h).collect::<Vec<_>>().join("\n\n")));
+            }
             let opts = BackupOptions { sources, destination: dest, level, password: pw, excludes, use_vss: elevated, verify: true, env, system: sys };
-            vp::run_backup(&opts, &ctl, &tx)
+            let mut sum = vp::run_backup(&opts, &ctl, &tx)?;
+            for (w, h) in notes {
+                sum.warnings.push(w);
+                sum.hint(h);
+            }
+            Ok(sum)
         })();
         let _ = match result {
             Ok(s) => tx.send(Event::Done(s)),
@@ -592,7 +617,7 @@ fn start_restore(app: &VaultpackWindow, st: &Shared) {
     }
     let _ = elevated;
     let archive_name = a.get_archive_name().to_string();
-    let opts = RestoreOptions { selected: Some(selected), policy: ConflictPolicy::from_index(a.get_policy()), remap: remap_of(app), env, system: sys, scratch: std::env::temp_dir().join(format!("vaultpack-wifi-{}", std::process::id())) };
+    let opts = RestoreOptions { selected: Some(selected), policy: ConflictPolicy::from_index(a.get_policy()), remap: remap_of(app), scratch: wifi_scratch(&env), env, system: sys };
     let (tx, rx) = channel();
     let ctl = Control::new();
     {
@@ -788,6 +813,12 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
             }
             text.push_str(&format!("Restored/archived: {}\n", sum.done));
             text.push_str(&format!("Skipped: {}\nFailed: {}\n\n", sum.skipped.len(), sum.failed.len()));
+            if !sum.help.is_empty() {
+                text.push_str(&l(app, "What happened and how to fix it:\n", "ما الذي حدث وكيف تصلحه:\n"));
+                for h in &sum.help {
+                    text.push_str(&format!("\u{2022} {}\n\n", h));
+                }
+            }
             for (p, r) in sum.skipped.iter().take(200) {
                 text.push_str(&format!("SKIPPED  {}  ({})\n", p, r));
             }
@@ -816,10 +847,35 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
                 (false, Job::Backup) => l(app, "Backup failed", "فشل النسخ"),
                 (false, _) => l(app, "Restore failed", "فشلت الاستعادة"),
             };
+            let msg = match (cancelled, explain_failure(&msg)) {
+                (false, Some(why)) => format!("{}\n\n{}", why, msg.trim_start_matches("System command failed: ")),
+                _ => msg.trim_start_matches("System command failed: ").to_string(),
+            };
             show_summary(app, &title, &msg, false, 2);
             st.borrow_mut().last_log = msg;
         }
     }
+}
+
+/// Plain-language cause and fix for an error that stopped a whole backup or restore. The raw
+/// message is still shown under it for support.
+fn explain_failure(msg: &str) -> Option<&'static str> {
+    let m = msg.to_lowercase();
+    Some(if m.contains("os error 112") || m.contains("os error 39") || m.contains("not enough space") {
+        "The destination drive is full. Free up space or choose a drive with more room, then try again."
+    } else if m.contains("os error 5)") || m.contains("access is denied") || m.contains("permission denied") {
+        "Windows denied access to the destination. Choose a folder you own (such as Documents or an external drive), or restart Vaultpack as administrator."
+    } else if m.contains("os error 3)") || m.contains("os error 2)") || m.contains("os error 21") {
+        "A folder or drive Vaultpack needed is no longer there. Check that the drive is still connected, then try again."
+    } else if m.contains("os error 32") || m.contains("os error 33") {
+        "Another program is using a file Vaultpack needs. Close other programs (including antivirus scans of the destination) and try again."
+    } else if m.contains("wrong password") {
+        "The password is wrong, or the archive is damaged. Check the password (it is case-sensitive) and try again."
+    } else if m.contains("not a valid vaultpack archive") || m.contains("integrity check failed") {
+        "The archive is damaged or incomplete, for example after an interrupted copy. Copy it again from where it was saved and retry."
+    } else {
+        return None;
+    })
 }
 
 /// Finds browser profiles off the UI thread: it walks every profile folder to size it.

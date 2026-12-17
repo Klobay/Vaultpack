@@ -149,11 +149,29 @@ pub struct Summary {
     pub bytes: u64,
     pub manual_programs: Vec<crate::presets::Program>,
     pub output: Option<std::path::PathBuf>,
+    /// Plain-language explanations of what went wrong and how to fix it, one per cause (not per
+    /// file), shown above the item list. Some are notes that do not count as a problem.
+    pub help: Vec<String>,
 }
 
 impl Summary {
+    /// Adds an explanation once, however many items it applies to.
+    pub fn hint(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        if !self.help.contains(&text) {
+            self.help.push(text);
+        }
+    }
+
     pub fn log(&self) -> String {
         let mut s = format!("Processed: {}\nBytes: {}\nSkipped: {}\nFailed: {}\n", self.done, self.bytes, self.skipped.len(), self.failed.len());
+        if !self.help.is_empty() {
+            s.push_str("\nWhat happened and how to fix it:\n");
+            for h in &self.help {
+                s.push_str(&format!("- {}\n", h));
+            }
+            s.push('\n');
+        }
         for (p, r) in &self.skipped {
             s.push_str(&format!("SKIPPED  {}  ({})\n", p, r));
         }
