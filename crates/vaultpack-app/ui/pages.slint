@@ -1,12 +1,12 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, Icons, Ease } from "theme.slint";
-import { Icon, PButton, IconButton, Card, Hairline, Dot, Check3, Bar, Field, Toggle, Seg, Select } from "widgets.slint";
+import { Icon, PButton, HoldButton, IconButton, Card, Hairline, Dot, Check3, Bar, Field, Toggle, Seg, Select } from "widgets.slint";
 import { App, Tr, ItemRow, TreeRow, BrowserRow, LegendRow, StatusLine } from "state.slint";
 
 // Field label: 13 / 700, sub color, flush with the start edge.
 component Label inherits Text {
     color: Theme.sub;
-    font-size: 13px;
+    font-size: 14px;
     height: 20px;
     vertical-stretch: 0;
     vertical-alignment: center;
@@ -22,9 +22,9 @@ component LabeledBlock inherits VerticalLayout {
     alignment: start;
     vertical-stretch: 0;
     HorizontalLayout {
-        if Theme.rtl && root.hint != "": Text { text: root.hint; color: Theme.muted; font-size: 12px; vertical-alignment: center; horizontal-alignment: left; }
+        if Theme.rtl && root.hint != "": Text { text: root.hint; color: Theme.muted; font-size: 13px; vertical-alignment: center; horizontal-alignment: left; }
         Label { text: root.label; }
-        if !Theme.rtl && root.hint != "": Text { text: root.hint; color: Theme.muted; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; }
+        if !Theme.rtl && root.hint != "": Text { text: root.hint; color: Theme.muted; font-size: 13px; vertical-alignment: center; horizontal-alignment: right; }
     }
     @children
 }
@@ -45,7 +45,7 @@ component Banner inherits Rectangle {
         padding: 12px;
         spacing: 10px;
         VerticalLayout { alignment: center; Icon { source: root.icon; size: 18px; tint: tone; } }
-        Text { text: root.text; color: Theme.text; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: Theme.start; }
+        Text { text: root.text; color: Theme.text; font-size: 14px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: Theme.start; }
         if action != "": VerticalLayout { alignment: center; PButton { text: action; primary: false; height: 30px; pad: 12px; clicked => { root.act(); } } }
     }
 }
@@ -124,7 +124,7 @@ component PresetRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Text { text: root.title; color: Theme.text; font-size: 14px; font-weight: 800; overflow: elide; horizontal-alignment: Theme.start; }
-            Text { text: root.sub; color: Theme.muted; font-size: 12px; overflow: elide; horizontal-alignment: Theme.start; }
+            Text { text: root.sub; color: Theme.muted; font-size: 13px; overflow: elide; horizontal-alignment: Theme.start; }
         }
         if Theme.rtl: VerticalLayout { alignment: center; Icon { source: root.icon; size: 20px; tint: root.on ? Theme.accent : Theme.muted; animate tint { duration: Theme.d-fast; } } }
         if !Theme.rtl: VerticalLayout { alignment: center; Toggle { label: root.title; checked <=> root.on; toggled(v) => { root.toggled(v); } } }
@@ -137,13 +137,13 @@ component ItemsPanel inherits Card {
             padding: 16px;
             padding-bottom: 8px;
             spacing: 8px;
-            if Theme.rtl: Text { text: App.items-count; color: Theme.muted; font-size: 13px; vertical-alignment: center; horizontal-stretch: 0; }
+            if Theme.rtl: Text { text: App.items-count; color: Theme.muted; font-size: 14px; vertical-alignment: center; horizontal-stretch: 0; }
             Text { text: Tr.selected-items; color: Theme.text; font-size: 16px; font-weight: 800; vertical-alignment: center; horizontal-alignment: Theme.start; overflow: elide; }
-            if !Theme.rtl: Text { text: App.items-count; color: Theme.muted; font-size: 13px; vertical-alignment: center; horizontal-stretch: 0; }
+            if !Theme.rtl: Text { text: App.items-count; color: Theme.muted; font-size: 14px; vertical-alignment: center; horizontal-stretch: 0; }
         }
         Rectangle {
             vertical-stretch: 1;
-            if App.items.length == 0: Text { x: 16px; width: parent.width - 32px; text: Tr.no-items; color: Theme.muted; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
+            if App.items.length == 0: Text { x: 16px; width: parent.width - 32px; text: Tr.no-items; color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
             ListView {
                 for it[i] in App.items: Rectangle {
                     height: 56px;
@@ -155,14 +155,14 @@ component ItemsPanel inherits Card {
                         padding-right: 8px;
                         spacing: 12px;
                         if Theme.rtl: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: Tr.remove + " " + it.name; width: 32px; height: 32px; clicked => { App.remove-item(i); } } }
-                        if Theme.rtl: Text { text: it.size; color: Theme.sub; font-size: 13px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: left; width: 64px; }
+                        if Theme.rtl: Text { text: it.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: left; width: 64px; }
                         VerticalLayout {
                             alignment: center;
                             spacing: 2px;
                             Text { text: it.name; color: Theme.text; font-size: 14px; font-weight: 800; overflow: elide; horizontal-alignment: Theme.start; }
-                            Text { text: it.path; color: Theme.muted; font-size: 12px; font-family: "Consolas"; overflow: elide; horizontal-alignment: Theme.start; }
+                            Text { text: it.path; color: Theme.muted; font-size: 13px; font-family: "Consolas"; overflow: elide; horizontal-alignment: Theme.start; }
                         }
-                        if !Theme.rtl: Text { text: it.size; color: Theme.sub; font-size: 13px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; width: 64px; }
+                        if !Theme.rtl: Text { text: it.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; width: 64px; }
                         if !Theme.rtl: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: Tr.remove + " " + it.name; width: 32px; height: 32px; clicked => { App.remove-item(i); } } }
                     }
                 }
@@ -186,8 +186,67 @@ component StatusRow inherits HorizontalLayout {
     spacing: 8px;
     vertical-stretch: 0;
     if !Theme.rtl: VerticalLayout { alignment: start; padding-top: 6px; Dot { background: root.tone; } }
-    Text { text: root.text; color: Theme.sub; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: Theme.start; }
+    Text { text: root.text; color: Theme.sub; font-size: 14px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: Theme.start; }
     if Theme.rtl: VerticalLayout { alignment: start; padding-top: 6px; Dot { background: root.tone; } }
+}
+
+// One password rule: a ring that fills with a tick once the rule is met.
+component RuleRow inherits HorizontalLayout {
+    in property <bool> ok;
+    in property <string> text;
+    spacing: 8px;
+    height: 20px;
+    vertical-stretch: 0;
+    alignment: Theme.rtl ? end : start;
+    if Theme.rtl: Text { text: root.text; color: root.ok ? Theme.text : Theme.muted; font-size: 14px; vertical-alignment: center; animate color { duration: Theme.d-fast; } }
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            border-width: 1.5px;
+            border-color: root.ok ? Theme.accent : Theme.border-strong;
+            background: root.ok ? Theme.accent-soft : transparent;
+            animate border-color, background { duration: Theme.d-fast; }
+            Icon { source: Icons.check; size: 10px; tint: Theme.accent; x: 3px; y: 3px; transform-scale: root.ok ? 1.0 : 0.001; animate transform-scale { duration: Theme.d-med; easing: Ease.bounce; } }
+        }
+    }
+    if !Theme.rtl: Text { text: root.text; color: root.ok ? Theme.text : Theme.muted; font-size: 14px; vertical-alignment: center; animate color { duration: Theme.d-fast; } }
+}
+
+// Live feedback under the password field: a four-step strength meter and the rules, each
+// ticking off as it is met. Advisory only; any password, or none, is accepted.
+component PasswordRules inherits VerticalLayout {
+    property <int> mask: App.password-rules(App.password);
+    property <bool> len: Math.mod(root.mask, 2) == 1;
+    property <bool> case: Math.mod(Math.floor(root.mask / 2), 2) == 1;
+    property <bool> digit: Math.mod(Math.floor(root.mask / 4), 2) == 1;
+    property <bool> symbol: Math.mod(Math.floor(root.mask / 8), 2) == 1;
+    property <int> met: (root.len ? 1 : 0) + (root.case ? 1 : 0) + (root.digit ? 1 : 0) + (root.symbol ? 1 : 0);
+    property <color> tone: root.met <= 1 ? Theme.red : root.met == 2 ? Theme.amber : root.met == 3 ? Theme.accent : Theme.green;
+    spacing: 8px;
+    vertical-stretch: 0;
+    HorizontalLayout {
+        spacing: 10px;
+        height: 16px;
+        HorizontalLayout {
+            spacing: 4px;
+            for i in 4: Rectangle {
+                height: 4px;
+                y: 6px;
+                border-radius: 2px;
+                // Fill from the start edge in either direction.
+                background: (Theme.rtl ? 3 - i : i) < root.met ? root.tone : Theme.raised;
+                animate background { duration: Theme.d-med; }
+            }
+        }
+        Text { text: root.met <= 1 ? Tr.pw-weak : root.met == 2 ? Tr.pw-fair : root.met == 3 ? Tr.pw-good : Tr.pw-strong; color: root.tone; font-size: 13px; font-weight: 800; vertical-alignment: center; horizontal-stretch: 0; width: 52px; horizontal-alignment: Theme.rtl ? left : right; animate color { duration: Theme.d-med; } }
+    }
+    RuleRow { ok: root.len; text: Tr.pw-len; }
+    RuleRow { ok: root.case; text: Tr.pw-case; }
+    RuleRow { ok: root.digit; text: Tr.pw-digit; }
+    RuleRow { ok: root.symbol; text: Tr.pw-symbol; }
 }
 
 component SummaryPanel inherits Card {
@@ -205,7 +264,7 @@ component SummaryPanel inherits Card {
                 VerticalLayout {
                     vertical-stretch: 0;
                     Text { text: App.total-size; color: Theme.text; font-size: 36px; font-family: "Consolas"; font-weight: 700; horizontal-alignment: Theme.start; overflow: elide; }
-                    Text { text: App.total-files; color: Theme.muted; font-size: 13px; horizontal-alignment: Theme.start; }
+                    Text { text: App.total-files; color: Theme.muted; font-size: 14px; horizontal-alignment: Theme.start; }
                 }
                 // One tall bar; each selected item is a segment, sized by its share of the total.
                 Rectangle {
@@ -231,9 +290,9 @@ component SummaryPanel inherits Card {
                         height: 20px;
                         spacing: 8px;
                         if !Theme.rtl: VerticalLayout { alignment: center; Dot { background: Theme.seg(g.tone); } }
-                        if Theme.rtl: Text { text: g.size; color: Theme.sub; font-size: 13px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: left; horizontal-stretch: 0; }
-                        Text { text: g.name; color: Theme.sub; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-alignment: Theme.start; }
-                        if !Theme.rtl: Text { text: g.size; color: Theme.sub; font-size: 13px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 0; }
+                        if Theme.rtl: Text { text: g.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: left; horizontal-stretch: 0; }
+                        Text { text: g.name; color: Theme.sub; font-size: 14px; vertical-alignment: center; overflow: elide; horizontal-alignment: Theme.start; }
+                        if !Theme.rtl: Text { text: g.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 0; }
                         if Theme.rtl: VerticalLayout { alignment: center; Dot { background: Theme.seg(g.tone); } }
                     }
                 }
@@ -254,6 +313,7 @@ component SummaryPanel inherits Card {
                         trail-label: Tr.show-password;
                         trail-clicked => { App.show-password = !App.show-password; }
                     }
+                    if App.password != "": PasswordRules { }
                 }
                 LabeledBlock {
                     label: Tr.compression;
@@ -268,7 +328,22 @@ component SummaryPanel inherits Card {
                 if App.need-admin: Banner { text: App.admin-text; icon: Icons.shield; action: Tr.relaunch; act => { App.relaunch-admin(); } }
             }
         }
-        PButton { text: Tr.start-backup; height: 44px; enabled: !App.busy; clicked => { App.start-backup(); } }
+        // Held, not clicked: the fill is the confirmation, and the filled button becomes the
+        // progress bar of the job it starts.
+        start := HoldButton {
+            text: Tr.start-backup;
+            hold-text: Tr.hold-to-start;
+            holding-text: Tr.keep-holding;
+            enabled: !App.busy;
+            confirmed => {
+                App.launch-x = self.absolute-position.x;
+                App.launch-y = self.absolute-position.y;
+                App.launch-width = self.width;
+                App.launch-height = self.height;
+                App.launch-armed = true;
+                App.start-backup();
+            }
+        }
     }
 }
 
@@ -278,8 +353,8 @@ component BrowserList inherits VerticalLayout {
     padding-left: 16px;
     padding-right: 16px;
     spacing: 4px;
-    Text { height: 16px; text: Tr.browsers-note; color: Theme.amber; font-size: 12px; overflow: elide; horizontal-alignment: Theme.start; }
-    if App.browsers-loading || App.browser-rows.length == 0: Text { height: 28px; text: App.browsers-loading ? App.browsers-info : Tr.no-browsers; color: Theme.muted; font-size: 13px; vertical-alignment: center; horizontal-alignment: Theme.start; overflow: elide; }
+    Text { height: 18px; text: Tr.browsers-note; color: Theme.amber; font-size: 13px; overflow: elide; horizontal-alignment: Theme.start; }
+    if App.browsers-loading || App.browser-rows.length == 0: Text { height: 28px; text: App.browsers-loading ? App.browsers-info : Tr.no-browsers; color: Theme.muted; font-size: 14px; vertical-alignment: center; horizontal-alignment: Theme.start; overflow: elide; }
     if !App.browsers-loading && App.browser-rows.length > 0: ListView {
         height: root.list-h;
         for b[i] in App.browser-rows: Rectangle {
@@ -288,15 +363,15 @@ component BrowserList inherits VerticalLayout {
             HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout { alignment: center; Check3 { state: b.checked ? 1 : 0; toggled => { App.browser-toggled(i, !b.checked); } } }
-                Text { text: b.label + (b.running ? "  (" + Tr.running + ")" : ""); color: Theme.text; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-alignment: Theme.start; }
-                Text { text: b.size; color: Theme.muted; font-size: 12px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: Theme.rtl ? left : right; width: 80px; }
+                Text { text: b.label + (b.running ? "  (" + Tr.running + ")" : ""); color: Theme.text; font-size: 14px; vertical-alignment: center; overflow: elide; horizontal-alignment: Theme.start; }
+                Text { text: b.size; color: Theme.muted; font-size: 13px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: Theme.rtl ? left : right; width: 80px; }
             }
         }
     }
     if App.browser-running && !App.browsers-loading: HorizontalLayout {
         height: 36px;
         spacing: 10px;
-        Text { text: Tr.browsers-running; color: Theme.sub; font-size: 12px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: Theme.start; }
+        Text { text: Tr.browsers-running; color: Theme.sub; font-size: 13px; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: Theme.start; }
         VerticalLayout { alignment: center; horizontal-stretch: 0; cb := PButton { text: Tr.close-browsers; primary: false; height: 30px; pad: 12px; min-width: self.preferred-width; clicked => { App.close-browsers(); } } }
     }
 }
@@ -304,15 +379,15 @@ component BrowserList inherits VerticalLayout {
 export component BackupPage inherits Rectangle {
     property <length> m: 24px;
     property <length> gap: 24px;
-    property <length> lw: 264px;
-    property <length> rw: 316px;
+    property <length> lw: 288px;
+    property <length> rw: 340px;
     property <length> ch: root.height - m;
     // Presets card height: three 56px rows + 2 hairlines, plus the optional Wi-Fi warning
     // and browser list. This is the only layout-height animation in the app.
     property <bool> wifi-warn: App.preset-wifi && App.password == "";
     property <int> brows: App.browsers-loading ? 1 : Math.min(3, Math.max(1, App.browser-rows.length));
     property <length> list-h: brows * 28px;
-    property <length> browsers-h: 1px + 24px + 16px + 4px + list-h + (App.browser-running && !App.browsers-loading ? 40px : 0px);
+    property <length> browsers-h: 1px + 24px + 18px + 4px + list-h + (App.browser-running && !App.browsers-loading ? 40px : 0px);
     property <length> presets-h: 170px + (wifi-warn ? 37px : 0px) + (App.preset-browsers ? browsers-h : 0px);
     ItemsPanel { x: Theme.rtl ? root.width - m - lw : m; y: 0px; width: lw; height: ch; }
     SummaryPanel { x: Theme.rtl ? m : root.width - m - rw; y: 0px; width: rw; height: ch; }
@@ -359,7 +434,7 @@ export component BackupPage inherits Rectangle {
                             padding-right: 16px;
                             spacing: 8px;
                             VerticalLayout { alignment: center; Icon { source: Icons.warning; size: 16px; tint: Theme.red; } }
-                            Text { text: Tr.wifi-warn; color: Theme.red; font-size: 12px; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start; }
+                            Text { text: Tr.wifi-warn; color: Theme.red; font-size: 13px; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start; }
                         }
                     }
                     if App.preset-browsers: VerticalLayout {
@@ -401,7 +476,7 @@ component TreeLine inherits Rectangle {
         padding-left: Theme.rtl ? 16px : 12px + data.depth * 24px;
         padding-right: Theme.rtl ? 12px + data.depth * 24px : 16px;
         spacing: 10px;
-        if Theme.rtl: Text { text: data.size; color: Theme.sub; font-size: 13px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: left; width: 90px; }
+        if Theme.rtl: Text { text: data.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: left; width: 90px; }
         if !Theme.rtl: TreeChevron { data: data; index: root.index; }
         if !Theme.rtl: VerticalLayout { alignment: center; Check3 { state: data.state; toggled => { App.tree-check(root.index); } } }
         if !Theme.rtl: VerticalLayout { alignment: center; Icon { source: data.icon == 0 ? Icons.folder : data.icon == 1 ? Icons.file : data.icon == 2 ? Icons.globe : data.icon == 3 ? Icons.wifi : Icons.apps; size: 18px; tint: Theme.sub; } }
@@ -409,14 +484,14 @@ component TreeLine inherits Rectangle {
         if Theme.rtl: VerticalLayout { alignment: center; Icon { source: data.icon == 0 ? Icons.folder : data.icon == 1 ? Icons.file : data.icon == 2 ? Icons.globe : data.icon == 3 ? Icons.wifi : Icons.apps; size: 18px; tint: Theme.sub; } }
         if Theme.rtl: VerticalLayout { alignment: center; Check3 { state: data.state; toggled => { App.tree-check(root.index); } } }
         if Theme.rtl: TreeChevron { data: data; index: root.index; }
-        if !Theme.rtl: Text { text: data.size; color: Theme.sub; font-size: 13px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; width: 90px; }
+        if !Theme.rtl: Text { text: data.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; width: 90px; }
     }
 }
 
 export component RestorePage inherits Rectangle {
     property <length> m: 24px;
     property <length> gap: 24px;
-    property <length> lw: 316px;
+    property <length> lw: 340px;
     property <length> ch: root.height - m;
     if !App.archive-open && !App.needs-password: DropZone {
         x: m; y: 0px; width: root.width - 2 * m; height: ch;
@@ -437,7 +512,7 @@ export component RestorePage inherits Rectangle {
                 Text { text: Tr.archive-password; color: Theme.text; font-size: 16px; font-weight: 800; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: Theme.start; }
                 if Theme.rtl: VerticalLayout { alignment: center; Icon { source: Icons.lock; size: 20px; tint: Theme.accent; } }
             }
-            Text { text: App.archive-name; color: Theme.muted; font-size: 12px; font-family: "Consolas"; overflow: elide; horizontal-alignment: Theme.start; }
+            Text { text: App.archive-name; color: Theme.muted; font-size: 13px; font-family: "Consolas"; overflow: elide; horizontal-alignment: Theme.start; }
             HorizontalLayout {
                 spacing: 8px;
                 if Theme.rtl: PButton { text: Tr.cancel; primary: false; clicked => { App.close-archive(); } }
@@ -446,7 +521,7 @@ export component RestorePage inherits Rectangle {
                 if !Theme.rtl: PButton { text: Tr.unlock; enabled: App.archive-password != ""; clicked => { App.unlock(); } }
                 if !Theme.rtl: PButton { text: Tr.cancel; primary: false; clicked => { App.close-archive(); } }
             }
-            Text { text: App.unlock-error; color: Theme.red; font-size: 13px; wrap: word-wrap; horizontal-alignment: Theme.start; }
+            Text { text: App.unlock-error; color: Theme.red; font-size: 14px; wrap: word-wrap; horizontal-alignment: Theme.start; }
         }
     }
     if App.archive-open: Card {
@@ -468,8 +543,8 @@ export component RestorePage inherits Rectangle {
                         if !Theme.rtl: VerticalLayout { alignment: center; Icon { source: Icons.file; tint: Theme.sub; size: 20px; } }
                         VerticalLayout {
                             alignment: center;
-                            Text { text: App.archive-name; color: Theme.text; font-size: 13px; font-family: "Consolas"; font-weight: 700; overflow: elide; horizontal-alignment: Theme.start; }
-                            if App.archive-size != "": Text { text: App.archive-size; color: Theme.muted; font-size: 12px; horizontal-alignment: Theme.start; }
+                            Text { text: App.archive-name; color: Theme.text; font-size: 14px; font-family: "Consolas"; font-weight: 700; overflow: elide; horizontal-alignment: Theme.start; }
+                            if App.archive-size != "": Text { text: App.archive-size; color: Theme.muted; font-size: 13px; horizontal-alignment: Theme.start; }
                         }
                         if Theme.rtl: VerticalLayout { alignment: center; Icon { source: Icons.file; tint: Theme.sub; size: 20px; } }
                     }
@@ -503,9 +578,9 @@ export component RestorePage inherits Rectangle {
                         Label { text: Tr.drive-map; }
                         HorizontalLayout {
                             spacing: 8px;
-                            if !Theme.rtl: VerticalLayout { spacing: 4px; Text { text: Tr.from-drive; color: Theme.muted; font-size: 12px; horizontal-alignment: Theme.start; overflow: elide; } Field { text <=> App.drive-from; mono: true; placeholder: "D:"; edited(t) => { App.remap-changed(); } } }
-                            VerticalLayout { spacing: 4px; Text { text: Tr.to-drive; color: Theme.muted; font-size: 12px; horizontal-alignment: Theme.start; overflow: elide; } Field { text <=> App.drive-to; mono: true; placeholder: "E:"; edited(t) => { App.remap-changed(); } } }
-                            if Theme.rtl: VerticalLayout { spacing: 4px; Text { text: Tr.from-drive; color: Theme.muted; font-size: 12px; horizontal-alignment: Theme.start; overflow: elide; } Field { text <=> App.drive-from; mono: true; placeholder: "D:"; edited(t) => { App.remap-changed(); } } }
+                            if !Theme.rtl: VerticalLayout { spacing: 4px; Text { text: Tr.from-drive; color: Theme.muted; font-size: 13px; horizontal-alignment: Theme.start; overflow: elide; } Field { text <=> App.drive-from; mono: true; placeholder: "D:"; edited(t) => { App.remap-changed(); } } }
+                            VerticalLayout { spacing: 4px; Text { text: Tr.to-drive; color: Theme.muted; font-size: 13px; horizontal-alignment: Theme.start; overflow: elide; } Field { text <=> App.drive-to; mono: true; placeholder: "E:"; edited(t) => { App.remap-changed(); } } }
+                            if Theme.rtl: VerticalLayout { spacing: 4px; Text { text: Tr.from-drive; color: Theme.muted; font-size: 13px; horizontal-alignment: Theme.start; overflow: elide; } Field { text <=> App.drive-from; mono: true; placeholder: "D:"; edited(t) => { App.remap-changed(); } } }
                         }
                     }
                     LabeledBlock {
@@ -520,13 +595,13 @@ export component RestorePage inherits Rectangle {
                         spacing: 4px;
                         vertical-stretch: 0;
                         Label { text: Tr.resolved; }
-                        Text { text: App.resolved-path; color: Theme.muted; font-size: 12px; font-family: "Consolas"; wrap: word-wrap; horizontal-alignment: Theme.rtl ? right : left; }
+                        Text { text: App.resolved-path; color: Theme.muted; font-size: 13px; font-family: "Consolas"; wrap: word-wrap; horizontal-alignment: Theme.rtl ? right : left; }
                     }
                     if App.restore-need-admin: Banner { text: App.restore-admin-text; icon: Icons.shield; action: Tr.relaunch; act => { App.relaunch-admin(); } }
                 }
             }
-            Text { text: Tr.restore-note; color: Theme.sub; font-size: 13px; wrap: word-wrap; horizontal-alignment: center; vertical-stretch: 0; }
-            PButton { text: Tr.do-restore + " " + App.restore-size; height: 44px; enabled: !App.busy && !App.restore-empty; clicked => { App.start-restore(); } }
+            Text { text: Tr.restore-note; color: Theme.sub; font-size: 14px; wrap: word-wrap; horizontal-alignment: center; vertical-stretch: 0; }
+            PButton { text: Tr.do-restore + " " + App.restore-size; height: 44px; enabled: !App.busy && !App.restore-empty; clicked => { App.launch-armed = false; App.start-restore(); } }
         }
     }
     if App.archive-open: Rectangle {
@@ -559,7 +634,7 @@ component SRow inherits Rectangle {
         x: Theme.rtl ? parent.width - self.width - 16px : 16px;
         width: Math.max(0px, parent.width - 48px - ctl.width);
         Text { text: root.label; color: Theme.text; font-size: 14px; font-weight: 800; overflow: elide; horizontal-alignment: Theme.start; }
-        if root.sub != "": Text { text: root.sub; color: Theme.muted; font-size: 12px; overflow: elide; horizontal-alignment: Theme.start; }
+        if root.sub != "": Text { text: root.sub; color: Theme.muted; font-size: 13px; overflow: elide; horizontal-alignment: Theme.start; }
     }
     ctl := VerticalLayout {
         alignment: center;
@@ -589,22 +664,6 @@ export component SettingsPage inherits Rectangle {
             alignment: start;
             Text { text: Tr.settings; color: Theme.text; font-size: 28px; font-weight: 800; horizontal-alignment: Theme.start; }
             Group {
-                title: Tr.defaults;
-                SRow { label: Tr.output-folder; Field { width: 250px; text <=> App.out-dir; mono: true; edited(t) => { App.settings-changed(); } } IconButton { icon: Icons.folder; label: Tr.choose-folder; boxed: true; clicked => { App.browse-output(); } } }
-                Hairline { }
-                SRow { label: Tr.default-compression; Seg { width: 300px; labels: [Tr.fast, Tr.recommended, Tr.maximum]; index <=> App.default-level; selected(i) => { App.settings-changed(); } } }
-                Hairline { }
-                SRow {
-                    label: Tr.conflict-default;
-                    Select {
-                        width: 240px;
-                        model: [Tr.keep-both, Tr.overwrite, Tr.skip, Tr.overwrite-older];
-                        current-index: App.policy-row(App.default-policy);
-                        selected(r) => { App.default-policy = App.row-policy(r); App.settings-changed(); }
-                    }
-                }
-            }
-            Group {
                 title: Tr.appearance;
                 SRow { label: Tr.theme; Seg { width: 270px; labels: [Tr.system, Tr.dark, Tr.light]; index <=> App.theme-index; selected(i) => { App.settings-changed(); } } }
                 Hairline { }
@@ -620,7 +679,7 @@ export component SettingsPage inherits Rectangle {
                     HorizontalLayout {
                         spacing: 8px;
                         VerticalLayout { alignment: center; Dot { background: App.elevated ? Theme.green : Theme.muted; } }
-                        Text { text: App.elevated ? Tr.running-admin : Tr.standard-user; color: Theme.sub; font-size: 13px; vertical-alignment: center; }
+                        Text { text: App.elevated ? Tr.running-admin : Tr.standard-user; color: Theme.sub; font-size: 14px; vertical-alignment: center; }
                     }
                 }
             }
@@ -632,7 +691,7 @@ component Stat inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
     spacing: 4px;
-    Text { text: root.label; color: Theme.muted; font-size: 13px; horizontal-alignment: Theme.start; }
+    Text { text: root.label; color: Theme.muted; font-size: 14px; horizontal-alignment: Theme.start; }
     Text { text: root.value; color: Theme.text; font-size: 20px; font-family: "Consolas"; horizontal-alignment: left; }
 }
 
@@ -647,27 +706,81 @@ component Step inherits HorizontalLayout {
     Text { text: root.text; color: state == 1 ? Theme.text : Theme.muted; font-size: 14px; font-weight: state == 1 ? 800 : 700; vertical-alignment: center; }
 }
 
-// Full-area progress view shown while a backup or restore runs. Springs up 56px on entrance.
+// Full-area view for a running job that turns into the job's summary when it ends. It is opaque
+// (Theme.solid-bg) and builds on cards like the pages, so the page underneath never shows
+// through when Mica makes the window itself translucent.
+//
+// Two hand-offs happen here:
+//  - A backup started by holding Start backup grows its bar out of that button: the filled
+//    button flies into the bar's slot and drains to the real progress.
+//  - When a job finishes cleanly, the full bar folds into a circle and an accent checkmark draws.
 export component ProgressView inherits Rectangle {
-    background: Theme.window-bg;
+    property <bool> had-job: false;
+    property <bool> from-button: false;
+    // Content entrance (springs up 56px) and the button-to-bar flight.
     property <float> t: 0;
-    init => { t = 1; }
     animate t { duration: Theme.d-page; easing: Ease.bounce; }
+    property <float> fly: 0;
+    animate fly { duration: Theme.motion * 640ms; easing: Ease.page; }
+    init => {
+        root.had-job = App.busy;
+        root.from-button = App.busy && App.job-is-backup && App.launch-armed;
+        App.launch-armed = false;
+        root.t = 1;
+        root.fly = 1;
+        // Opened straight onto a summary (no job ran): show it as it is.
+        if root.done {
+            root.fin = 1;
+        }
+    }
+    property <bool> done: !App.busy && App.summary-open;
+    property <bool> success: root.done && root.had-job && App.summary-kind == 0;
+    property <bool> flying: root.from-button && root.fly < 1;
+    // Running view fades out, the bar folds into the result mark, the tick draws, then the
+    // summary settles in. These are assigned when the job ends rather than bound, because a
+    // bound value read for the first time after it changes would skip its animation.
+    property <float> out: 0;
+    animate out { duration: Theme.motion * 180ms; easing: ease-out; }
+    property <float> morph: 0;
+    animate morph { delay: Theme.motion * 120ms; duration: Theme.motion * 620ms; easing: ease-in-out; }
+    property <float> draw: 0;
+    animate draw { delay: Theme.motion * 700ms; duration: Theme.motion * 420ms; easing: ease-out; }
+    property <float> fin: 0;
+    animate fin { delay: Theme.motion * 600ms; duration: Theme.d-page; easing: Ease.bounce; }
+    changed done => {
+        if root.done {
+            root.out = 1;
+            root.fin = 1;
+            if root.success {
+                root.morph = 1;
+                root.draw = 1;
+            }
+        }
+    }
+    property <color> tone: App.summary-kind == 0 ? Theme.accent : App.summary-kind == 1 ? Theme.amber : Theme.red;
+
+    Rectangle { background: Theme.solid-bg; opacity: root.from-button ? Math.min(1, root.fly * 3) : 1; }
     TouchArea { }
-    Rectangle {
-        y: (1 - root.t) * 56px;
+
+    col := Rectangle {
         x: (root.width - self.width) / 2;
-        width: min(760px, root.width - 48px);
+        width: min(800px, root.width - 64px);
+
+        // ---- Running
         VerticalLayout {
+            y: (1 - root.t) * 56px;
+            height: parent.height;
+            visible: root.had-job && root.out < 1;
+            opacity: Math.min(1, root.t * 1.5) * (1 - root.out);
             padding-top: 40px;
             spacing: 24px;
             alignment: start;
             HorizontalLayout {
                 spacing: 16px;
                 alignment: Theme.rtl ? end : start;
-                if Theme.rtl: Text { text: App.job-target; color: Theme.muted; font-size: 13px; font-family: "Consolas"; overflow: elide; vertical-alignment: center; horizontal-alignment: right; }
-                Text { text: App.job-title; color: Theme.text; font-size: 28px; font-weight: 800; horizontal-stretch: 0; }
-                if !Theme.rtl: Text { text: App.job-target; color: Theme.muted; font-size: 13px; font-family: "Consolas"; overflow: elide; vertical-alignment: center; horizontal-alignment: left; }
+                if Theme.rtl: Text { text: App.job-target; color: Theme.muted; font-size: 14px; font-family: "Consolas"; overflow: elide; vertical-alignment: center; horizontal-alignment: right; }
+                Text { text: App.job-title; color: Theme.text; font-size: 30px; font-weight: 800; horizontal-stretch: 0; }
+                if !Theme.rtl: Text { text: App.job-target; color: Theme.muted; font-size: 14px; font-family: "Consolas"; overflow: elide; vertical-alignment: center; horizontal-alignment: left; }
             }
             if App.job-is-backup: HorizontalLayout {
                 spacing: 24px;
@@ -680,21 +793,27 @@ export component ProgressView inherits Rectangle {
                 if Theme.rtl: Step { text: Tr.phase-scan; state: App.job-phase > 0 ? 2 : 1; }
             }
             if !App.job-is-backup: Text { text: App.job-status; color: Theme.sub; font-size: 14px; overflow: elide; horizontal-alignment: Theme.start; height: 20px; }
-            HorizontalLayout {
-                if Theme.rtl: Text { text: App.counters; color: Theme.muted; font-size: 14px; font-family: "Consolas"; vertical-alignment: bottom; horizontal-alignment: left; }
-                Text { text: Math.round(App.overall * 100) + "%"; color: Theme.text; font-size: 64px; font-weight: 800; horizontal-alignment: Theme.start; horizontal-stretch: 0; }
-                if !Theme.rtl: Text { text: App.counters; color: Theme.muted; font-size: 14px; font-family: "Consolas"; vertical-alignment: bottom; horizontal-alignment: right; }
-            }
-            Bar { value: App.overall; }
-            HorizontalLayout {
-                spacing: 56px;
-                alignment: Theme.rtl ? end : start;
-                Stat { label: Tr.speed; value: App.speed; }
-                Stat { label: Tr.eta; value: App.eta; }
-                if App.files-done != "": Stat { label: Tr.files-stat; value: App.files-done; }
+            Card {
+                VerticalLayout {
+                    padding: 24px;
+                    spacing: 20px;
+                    HorizontalLayout {
+                        if Theme.rtl: Text { text: App.counters; color: Theme.muted; font-size: 14px; font-family: "Consolas"; vertical-alignment: bottom; horizontal-alignment: left; }
+                        Text { text: Math.round(App.overall * 100) + "%"; color: Theme.text; font-size: 64px; font-weight: 800; horizontal-alignment: Theme.start; horizontal-stretch: 0; }
+                        if !Theme.rtl: Text { text: App.counters; color: Theme.muted; font-size: 14px; font-family: "Consolas"; vertical-alignment: bottom; horizontal-alignment: right; }
+                    }
+                    bar := Bar { value: App.overall; opacity: root.flying || root.done ? 0 : 1; }
+                    HorizontalLayout {
+                        spacing: 56px;
+                        alignment: Theme.rtl ? end : start;
+                        Stat { label: Tr.speed; value: App.speed; }
+                        Stat { label: Tr.eta; value: App.eta; }
+                        if App.files-done != "": Stat { label: Tr.files-stat; value: App.files-done; }
+                    }
+                }
             }
             Card {
-                height: 72px;
+                height: 76px;
                 VerticalLayout {
                     padding: 16px;
                     padding-top: 18px;
@@ -702,8 +821,8 @@ export component ProgressView inherits Rectangle {
                     HorizontalLayout {
                         spacing: 12px;
                         Icon { source: Icons.file; tint: Theme.muted; }
-                        Text { text: App.current-file; color: Theme.sub; font-size: 13px; font-family: "Consolas"; overflow: elide; vertical-alignment: center; horizontal-alignment: left; }
-                        Text { text: App.current-size; color: Theme.sub; font-size: 13px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 0; }
+                        Text { text: App.current-file; color: Theme.sub; font-size: 14px; font-family: "Consolas"; overflow: elide; vertical-alignment: center; horizontal-alignment: left; }
+                        Text { text: App.current-size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 0; }
                     }
                     Bar { value: App.file-progress; thickness: 4px; fill: Theme.text; }
                 }
@@ -711,48 +830,115 @@ export component ProgressView inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 alignment: Theme.rtl ? end : start;
-                PButton { text: App.paused ? Tr.resume : Tr.pause; icon: App.paused ? Icons.play : Icons.pause; primary: false; height: 40px; clicked => { App.pause-toggle(); } }
-                PButton { text: Tr.cancel; primary: false; height: 40px; clicked => { App.cancel-job(); } }
-                if App.job-is-backup: Text { text: Tr.backup-note; color: Theme.sub; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-alignment: Theme.start; }
+                PButton { text: App.paused ? Tr.resume : Tr.pause; icon: App.paused ? Icons.play : Icons.pause; primary: false; height: 40px; enabled: !root.done; clicked => { App.pause-toggle(); } }
+                PButton { text: Tr.cancel; primary: false; height: 40px; enabled: !root.done; clicked => { App.cancel-job(); } }
+                if App.job-is-backup: Text { text: Tr.backup-note; color: Theme.sub; font-size: 14px; vertical-alignment: center; overflow: elide; horizontal-alignment: Theme.start; }
             }
         }
-    }
-}
 
-export component SummaryDialog inherits Rectangle {
-    background: Theme.scrim;
-    property <float> t: 0;
-    init => { t = 1; }
-    animate t { duration: Theme.d-med; easing: Ease.bounce; }
-    TouchArea { }
-    Card {
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        width: min(640px, root.width - 60px);
-        height: min(520px, root.height - 60px);
-        border-radius: 16px;
-        transform-scale: 0.88 + 0.12 * root.t;
+        // ---- Finished
         VerticalLayout {
-            padding: 24px;
-            spacing: 16px;
-            Text { text: App.summary-title; color: Theme.text; font-size: 24px; font-weight: 800; horizontal-alignment: Theme.start; overflow: elide; }
-            Rectangle {
+            y: root.had-job ? (1 - root.fin) * 24px : 0px;
+            height: parent.height;
+            visible: root.done;
+            opacity: root.had-job ? root.fin : 1;
+            padding-top: 40px;
+            padding-bottom: 32px;
+            spacing: 24px;
+            HorizontalLayout {
+                spacing: 20px;
+                alignment: Theme.rtl ? end : start;
+                vertical-stretch: 0;
+                if Theme.rtl: VerticalLayout { alignment: center; Text { text: App.summary-title; color: Theme.text; font-size: 30px; font-weight: 800; horizontal-alignment: right; overflow: elide; } }
+                slot := Rectangle {
+                    width: 72px;
+                    height: 72px;
+                    // After a clean job the folding bar lands here; otherwise the mark is static.
+                    if !root.success: Rectangle {
+                        border-radius: 36px;
+                        background: root.tone.with-alpha(0.14);
+                        border-width: 2px;
+                        border-color: root.tone;
+                        Icon { source: App.summary-kind == 0 ? Icons.check : Icons.warning; size: 32px; tint: root.tone; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                    }
+                }
+                if !Theme.rtl: VerticalLayout { alignment: center; Text { text: App.summary-title; color: Theme.text; font-size: 30px; font-weight: 800; horizontal-alignment: left; overflow: elide; } }
+            }
+            Card {
                 vertical-stretch: 1;
-                border-radius: 8px;
-                background: Theme.field-bg;
                 clip: true;
                 ScrollView {
-                    content-height: log.preferred-height + 16px;
-                    log := Text { text: App.summary-text; color: Theme.text; font-size: 12px; font-family: "Consolas"; wrap: word-wrap; width: parent.width - 24px; x: 12px; y: 8px; }
+                    content-height: log.preferred-height + 32px;
+                    log := Text { text: App.summary-text; color: Theme.text; font-size: 14px; font-family: "Consolas"; wrap: word-wrap; width: parent.width - 40px; x: 20px; y: 16px; }
                 }
             }
             HorizontalLayout {
                 spacing: 8px;
                 alignment: Theme.rtl ? start : end;
-                if App.summary-has-manual: PButton { text: Tr.export-programs; primary: false; clicked => { App.export-programs(); } }
-                PButton { text: Tr.export-log; primary: false; clicked => { App.export-log(); } }
-                PButton { text: Tr.close; clicked => { App.close-summary(); } }
+                vertical-stretch: 0;
+                if App.summary-has-manual: PButton { text: Tr.export-programs; primary: false; height: 40px; clicked => { App.export-programs(); } }
+                PButton { text: Tr.export-log; icon: Icons.file; primary: false; height: 40px; clicked => { App.export-log(); } }
+                PButton { text: Tr.close; height: 40px; pad: 28px; clicked => { App.close-summary(); } }
             }
+        }
+    }
+
+    // Start backup's filled button, flying into the progress bar and draining to the real value.
+    if root.flying: Rectangle {
+        property <length> sx: App.launch-x - root.absolute-position.x;
+        property <length> sy: App.launch-y - root.absolute-position.y;
+        property <length> ex: bar.absolute-position.x - root.absolute-position.x;
+        property <length> ey: bar.absolute-position.y - root.absolute-position.y;
+        x: self.sx + (self.ex - self.sx) * root.fly;
+        y: self.sy + (self.ey - self.sy) * root.fly;
+        width: App.launch-width + (bar.width - App.launch-width) * root.fly;
+        height: App.launch-height + (bar.height - App.launch-height) * root.fly;
+        border-radius: 12px - 2px * root.fly;
+        clip: true;
+        background: Theme.raised;
+        Rectangle {
+            x: Theme.rtl ? parent.width - self.width : 0px;
+            width: parent.width * (1 + (Math.min(1, App.overall) - 1) * root.fly);
+            background: Theme.accent-fill;
+        }
+    }
+
+    // A clean finish: the full bar folds into the result circle, then the tick draws.
+    if root.success: Rectangle {
+        property <length> bx: bar.absolute-position.x - root.absolute-position.x;
+        property <length> by: bar.absolute-position.y - root.absolute-position.y;
+        property <length> cx: slot.absolute-position.x - root.absolute-position.x;
+        property <length> cy: slot.absolute-position.y - root.absolute-position.y;
+        x: self.bx + (self.cx - self.bx) * root.morph;
+        y: self.by + (self.cy - self.by) * root.morph;
+        width: bar.width + (slot.width - bar.width) * root.morph;
+        height: bar.height + (slot.height - bar.height) * root.morph;
+        border-radius: 10px + (slot.width / 2 - 10px) * root.morph;
+        clip: true;
+        background: Theme.accent-soft;
+        border-width: 2px;
+        border-color: Theme.accent;
+        // Solid accent that the bar had, giving way to the soft ring as it lands.
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: Theme.accent-fill;
+            opacity: 1 - Math.max(0, Math.min(1, (root.morph - 0.55) / 0.4));
+        }
+        // Checkmark drawn stroke by stroke: short leg, then the long one.
+        property <float> d1: Math.min(1, root.draw / 0.35);
+        property <float> d2: Math.max(0, Math.min(1, (root.draw - 0.35) / 0.65));
+        if root.draw > 0.01: Path {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 40px;
+            height: 40px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            stroke: Theme.accent;
+            stroke-width: 3.5px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            commands: "M 5 12.5 L " + (5 + 5 * parent.d1) + " " + (12.5 + 5 * parent.d1) + (parent.d2 > 0 ? " L " + (10 + 9 * parent.d2) + " " + (17.5 - 10 * parent.d2) : "");
         }
     }
 }

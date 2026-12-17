@@ -18,11 +18,12 @@ export component PButton inherits Rectangle {
     in property <bool> primary: true;
     in property <length> pad: 16px;
     callback clicked;
-    height: 36px;
+    height: 38px;
     horizontal-stretch: 0;
-    border-radius: 10px;
+    border-radius: 11px;
     border-width: primary || !enabled ? 0px : 1px;
-    border-color: Theme.raised-rim;
+    border-color: ta.has-hover ? Theme.border-strong : Theme.raised-rim;
+    animate border-color { duration: Theme.d-fast; }
     background: !enabled ? Theme.disabled : primary ? (ta.has-hover ? Theme.primary-hover-fill : Theme.primary-fill) : (ta.pressed ? Theme.border-strong : ta.has-hover ? Theme.raised-hover-fill : Theme.raised-fill);
     preferred-width: row.preferred-width;
     min-width: row.min-width;
@@ -43,6 +44,55 @@ export component PButton inherits Rectangle {
     ta := TouchArea { enabled: root.enabled; mouse-cursor: root.enabled ? pointer : default; clicked => { root.clicked(); } }
 }
 
+// Primary button that has to be held: an accent fill sweeps across while it is pressed and
+// `confirmed` fires once it is full. Letting go early drains the fill. The keyboard and
+// assistive default action confirm at once.
+export component HoldButton inherits Rectangle {
+    in property <string> text;
+    in property <string> hold-text;
+    in property <string> holding-text;
+    in property <bool> enabled: true;
+    in property <duration> hold: 900ms;
+    callback confirmed();
+    property <bool> fired: false;
+    property <bool> holding: root.enabled && ta.pressed && !root.fired;
+    // 0 empty, 1 full. Fills linearly over `hold`, drains quickly.
+    property <float> fill: root.holding || root.fired ? 1 : 0;
+    animate fill { duration: root.holding ? root.hold : Theme.motion * 220ms; easing: ease-out; }
+    property <string> label: root.holding ? root.holding-text : ta.has-hover && root.enabled ? root.hold-text : root.text;
+    height: 44px;
+    border-radius: 12px;
+    clip: true;
+    background: !enabled ? Theme.disabled : ta.has-hover ? Theme.primary-hover-fill : Theme.primary-fill;
+    transform-scale: root.holding ? 0.98 : 1.0;
+    animate transform-scale { duration: Theme.d-med; easing: Ease.bounce; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.confirmed(); } }
+    Text { width: parent.width; height: parent.height; text: root.label; color: !root.enabled ? Theme.muted : Theme.on-primary; font-size: 15px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+    // Accent sweep from the start edge, carrying its own copy of the label so the text
+    // flips colour exactly where the fill passes.
+    Rectangle {
+        x: Theme.rtl ? parent.width - self.width : 0px;
+        width: parent.width * root.fill;
+        height: parent.height;
+        clip: true;
+        background: Theme.accent-fill;
+        Text { x: Theme.rtl ? parent.width - root.width : 0px; width: root.width; height: root.height; text: root.label; color: Theme.on-accent; font-size: 15px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+    }
+    Timer {
+        interval: root.hold;
+        running: root.holding;
+        triggered => { root.fired = true; root.confirmed(); }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        pointer-event(e) => { if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel { root.fired = false; } }
+    }
+}
+
 export component IconButton inherits Rectangle {
     in property <image> icon;
     in property <color> tint: Theme.sub;
@@ -50,9 +100,9 @@ export component IconButton inherits Rectangle {
     in property <bool> ring: false;
     in property <string> label;
     callback clicked;
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
     background: boxed ? (ta.has-hover ? Theme.raised-hover-fill : Theme.raised-fill) : (ta.has-hover ? Theme.card-hover : transparent);
     border-width: boxed ? 1px : 0px;
     border-color: Theme.raised-rim;
@@ -151,7 +201,7 @@ export component Field inherits Rectangle {
     callback accepted(string);
     callback lead-clicked();
     callback trail-clicked();
-    height: 36px;
+    height: 38px;
     vertical-stretch: 0;
     border-radius: 8px;
     border-width: 1px;
@@ -232,7 +282,18 @@ export component Toggle inherits Rectangle {
     accessible-checkable: true;
     accessible-checked: root.checked;
     accessible-action-default => { root.checked = !root.checked; root.toggled(root.checked); }
-    Rectangle { width: 16px; height: 16px; border-radius: 8px; background: checked ? Theme.on-accent : Theme.muted; y: 3px; x: checked ? 21px : 3px; transform-scale: ta.pressed ? 0.85 : 1.0; animate x { duration: Theme.d-med; easing: Ease.bounce; } animate transform-scale { duration: Theme.d-fast; easing: Ease.bounce; } }
+    // Squash: pressing flattens the knob and stretches it toward the side it will travel to,
+    // pinned to its current edge so it never leaves the track.
+    Rectangle {
+        width: ta.pressed ? 22px : 16px;
+        height: ta.pressed ? 14px : 16px;
+        border-radius: self.height / 2;
+        background: checked ? Theme.on-accent : Theme.muted;
+        y: (root.height - self.height) / 2;
+        x: checked ? root.width - 3px - self.width : 3px;
+        animate x, width, height { duration: Theme.d-med; easing: Ease.bounce; }
+        animate background { duration: Theme.d-fast; }
+    }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; root.toggled(root.checked); } }
 }
 
@@ -245,25 +306,36 @@ export component Seg inherits Rectangle {
     property <int> n: Math.max(1, labels.length);
     property <length> cell: Math.floor((root.width - 2 * inset - (n - 1) * inset) / n / 1px) * 1px;
     property <length> lead: inset + Math.floor((root.width - 2 * inset - cell * n - (n - 1) * inset) / 2px) * 1px;
-    height: 36px;
+    height: 38px;
     vertical-stretch: 0;
-    border-radius: 10px;
+    border-radius: 11px;
     border-width: 1px;
     border-color: Theme.border;
     background: Theme.field-bg;
     pure function cell-x(i: int) -> length {
         root.lead + (Theme.rtl ? root.n - 1 - i : i) * (root.cell + root.inset)
     }
+    // Pill glide: the edge in the direction of travel moves first, the other follows, so the
+    // pill stretches across and settles into the new cell.
+    property <int> prev: root.index;
+    property <bool> lead-right: false;
+    changed index => {
+        root.lead-right = root.cell-x(root.index) > root.cell-x(root.prev);
+        root.prev = root.index;
+    }
+    property <length> pl: root.cell-x(root.index);
+    property <length> pr: root.cell-x(root.index) + root.cell;
+    animate pl { duration: Theme.motion * (root.lead-right ? 360ms : 220ms); easing: Ease.bounce; }
+    animate pr { duration: Theme.motion * (root.lead-right ? 220ms : 360ms); easing: Ease.bounce; }
     Rectangle {
-        x: root.cell-x(root.index);
+        x: root.pl;
         y: root.inset;
-        width: root.cell;
+        width: Math.max(0px, root.pr - root.pl);
         height: root.height - 2 * root.inset;
-        border-radius: 8px;
+        border-radius: 9px;
         background: Theme.raised-fill;
         border-width: 1px;
         border-color: Theme.raised-rim;
-        animate x { duration: Theme.d-med; easing: Ease.bounce; }
     }
     for l[i] in root.labels: Rectangle {
         x: root.cell-x(i);
@@ -279,7 +351,7 @@ export component Seg inherits Rectangle {
         accessible-label: l;
         accessible-item-selected: i == root.index;
         accessible-action-default => { root.index = i; root.selected(i); }
-        Text { width: parent.width; height: parent.height; text: l; color: i == root.index ? Theme.text : Theme.sub; font-size: 13px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; overflow: elide; animate color { duration: Theme.d-fast; } }
+        Text { width: parent.width; height: parent.height; text: l; color: i == root.index ? Theme.text : Theme.sub; font-size: 14px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; overflow: elide; animate color { duration: Theme.d-fast; } }
         t := TouchArea { mouse-cursor: pointer; clicked => { if root.index != i { root.index = i; root.selected(i); } } }
     }
 }
@@ -289,7 +361,7 @@ export component Select inherits Rectangle {
     in property <string> placeholder;
     in-out property <int> current-index: -1;
     callback selected(int);
-    height: 36px;
+    height: 38px;
     vertical-stretch: 0;
     border-radius: 8px;
     border-width: 1px;
@@ -314,7 +386,7 @@ export component Select inherits Rectangle {
         horizontal-alignment: Theme.start;
         overflow: elide;
     }
-    Icon { source: Icons.chevron-down; size: 16px; tint: Theme.sub; x: Theme.rtl ? 12px : parent.width - 28px; y: 10px; }
+    Icon { source: Icons.chevron-down; size: 16px; tint: Theme.sub; x: Theme.rtl ? 12px : parent.width - 28px; y: (parent.height - self.height) / 2; }
     ta := TouchArea { mouse-cursor: pointer; clicked => { pop.show(); } }
     pop := PopupWindow {
         x: 0px;
@@ -322,7 +394,15 @@ export component Select inherits Rectangle {
         width: root.width;
         height: root.model.length * 32px + 10px;
         close-policy: close-on-click-outside;
-        Rectangle {
+        // Origin-aware: the menu grows out of the field it belongs to, from the chevron corner,
+        // instead of fading in from its own centre.
+        menu := Rectangle {
+            property <float> k: 0;
+            init => { self.k = 1; }
+            animate k { duration: Theme.d-med; easing: Ease.bounce; }
+            opacity: Math.min(1, self.k * 1.6);
+            transform-scale: 0.9 + 0.1 * self.k;
+            transform-origin: { x: Theme.rtl ? 20px : self.width - 20px, y: 0px };
             background: Theme.card;
             border-radius: 10px;
             border-width: 1px;

@@ -1,10 +1,12 @@
+import "../assets/fonts/Nunito-Regular.ttf";
+import "../assets/fonts/Nunito-SemiBold.ttf";
 import "../assets/fonts/Nunito-Bold.ttf";
 import "../assets/fonts/Nunito-ExtraBold.ttf";
 import { Palette } from "std-widgets.slint";
 import { Theme, Icons, Ease } from "theme.slint";
 import { Icon, IconButton, Grip } from "widgets.slint";
 import { App, Tr, ItemRow, TreeRow, BrowserRow, LegendRow, StatusLine } from "state.slint";
-import { BackupPage, RestorePage, SettingsPage, ProgressView, SummaryDialog } from "pages.slint";
+import { BackupPage, RestorePage, SettingsPage, ProgressView } from "pages.slint";
 
 export { App, Tr, ItemRow, TreeRow, BrowserRow, LegendRow, StatusLine } from "state.slint";
 export { Theme } from "theme.slint";
@@ -55,10 +57,10 @@ export component VaultpackWindow inherits Window {
     title: "Vaultpack";
     no-frame: true;
     background: transparent;
-    preferred-width: 1080px;
-    preferred-height: 720px;
-    min-width: 960px;
-    min-height: 640px;
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    min-width: 1040px;
+    min-height: 700px;
     default-font-family: Theme.font;
     default-font-weight: 700;
     icon: @image-url("../assets/vaultpack.png");
@@ -122,11 +124,17 @@ export component VaultpackWindow inherits Window {
                     background: Theme.raised-fill;
                     border-width: 1px;
                     border-color: Theme.raised-rim;
-                    // Springs to the active tab; on Settings it stays put and shrinks to nothing.
-                    x: root.last-tab == 1 ? t2.x : t1.x;
-                    width: root.last-tab == 1 ? t2.width : t1.width;
+                    // Pill glide: the edge facing the new tab leaves first and the trailing edge
+                    // catches up, so the pill stretches across and settles. On Settings it stays
+                    // put and shrinks to nothing.
+                    property <bool> lead-right: (root.last-tab == 1 ? t2.x : t1.x) > (root.last-tab == 1 ? t1.x : t2.x);
+                    property <length> pl: root.last-tab == 1 ? t2.x : t1.x;
+                    property <length> pr: root.last-tab == 1 ? t2.x + t2.width : t1.x + t1.width;
+                    animate pl { duration: Theme.motion * (self.lead-right ? 420ms : 260ms); easing: Ease.bounce; }
+                    animate pr { duration: Theme.motion * (self.lead-right ? 260ms : 420ms); easing: Ease.bounce; }
+                    x: self.pl;
+                    width: Math.max(0px, self.pr - self.pl);
                     transform-scale: App.page == 2 ? 0.001 : 1.0;
-                    animate x, width { duration: Theme.d-med; easing: Ease.bounce; }
                     animate transform-scale { duration: Theme.d-med; easing: Ease.bounce; }
                 }
                 t1 := Tab { x: Theme.rtl ? 8px + t2.preferred-width : 4px; y: 4px; width: self.preferred-width; text: Tr.backup; icon: Icons.upload; active: App.page == 0; clicked => { App.page = 0; } }
@@ -165,8 +173,9 @@ export component VaultpackWindow inherits Window {
             BackupPage { x: (0 - root.pos) * self.width * (Theme.rtl ? -1 : 1); }
             RestorePage { x: (1 - root.pos) * self.width * (Theme.rtl ? -1 : 1); }
             SettingsPage { x: (2 - root.pos) * self.width * (Theme.rtl ? -1 : 1); }
-            if App.busy: ProgressView { }
-            if App.summary-open: SummaryDialog { }
+            // One opaque view carries a job from start to its summary, so the progress bar can
+            // turn into the result mark without a second window popping over the page.
+            if App.busy || App.summary-open: ProgressView { }
         }
 
         Grip { x: parent.width - 5px; width: 5px; y: 10px; height: parent.height - 20px; dir: 0; mouse-cursor: e-resize; resize(d) => { App.resize-window(d); } }

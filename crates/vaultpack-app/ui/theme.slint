@@ -13,6 +13,9 @@ export global Theme {
     out property <duration> d-page: motion * 380ms;
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
 
+    // Opaque base for full-area views that sit over the pages (progress, summary). The window
+    // background is translucent when Mica is on, which made those views read as glass.
+    out property <color> solid-bg: dark ? #141415 : #fafafa;
     out property <color> window-bg: glass ? (dark ? #141415cc : #fafafacc) : (dark ? #141415 : #fafafa);
     out property <color> card: dark ? #19191b : #ffffff;
     out property <color> raised: dark ? #232325 : #ececee;

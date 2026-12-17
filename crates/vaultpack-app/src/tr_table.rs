@@ -107,5 +107,15 @@ pub fn apply_tr(t: &crate::Tr<'_>, ar: bool) {
         set_phase_scan: "Scan", "الفحص";
         set_phase_write: "Write archive", "كتابة الأرشيف";
         set_phase_verify: "Verify", "التحقق";
+        set_hold_to_start: "Hold to start", "اضغط مطولاً للبدء";
+        set_keep_holding: "Keep holding\u{2026}", "استمر بالضغط\u{2026}";
+        set_pw_len: "At least 8 characters", "8 أحرف على الأقل";
+        set_pw_case: "Upper and lower case letters", "أحرف كبيرة وصغيرة";
+        set_pw_digit: "A number", "رقم واحد على الأقل";
+        set_pw_symbol: "A symbol", "رمز واحد على الأقل";
+        set_pw_weak: "Weak", "ضعيفة";
+        set_pw_fair: "Fair", "مقبولة";
+        set_pw_good: "Good", "جيدة";
+        set_pw_strong: "Strong", "قوية";
     }
 }

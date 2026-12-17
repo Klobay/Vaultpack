@@ -381,7 +381,7 @@ fn load_archive(app: &VaultpackWindow, st: &Shared, path: &Path, password: Optio
         Err(e) => {
             a.set_archive_open(false);
             a.set_needs_password(false);
-            show_summary(app, &l(app, "Cannot open archive", "تعذر فتح الأرشيف"), &e.to_string(), false);
+            show_summary(app, &l(app, "Cannot open archive", "تعذر فتح الأرشيف"), &e.to_string(), false, 2);
             return;
         }
         Ok(enc) => {
@@ -428,18 +428,40 @@ fn load_archive(app: &VaultpackWindow, st: &Shared, path: &Path, password: Optio
         Err(e) => {
             a.set_needs_password(false);
             a.set_archive_open(false);
-            show_summary(app, &l(app, "Cannot open archive", "تعذر فتح الأرشيف"), &e.to_string(), false);
+            show_summary(app, &l(app, "Cannot open archive", "تعذر فتح الأرشيف"), &e.to_string(), false, 2);
         }
     }
 }
 
-fn show_summary(app: &VaultpackWindow, title: &str, text: &str, manual: bool) {
+/// `kind`: 0 finished cleanly, 1 finished with warnings, 2 failed or cancelled. Only a clean
+/// finish turns the progress bar into the checkmark.
+fn show_summary(app: &VaultpackWindow, title: &str, text: &str, manual: bool, kind: i32) {
     let a = app.global::<App>();
+    a.set_summary_kind(kind);
     a.set_busy(false);
     a.set_summary_title(title.into());
     a.set_summary_text(text.into());
     a.set_summary_has_manual(manual);
     a.set_summary_open(true);
+}
+
+/// Which password rules a candidate meets, as bits: 1 at least 8 characters, 2 both upper and
+/// lower case letters, 4 a digit, 8 a symbol. Drives the advisory checklist on the Backup page.
+fn password_rules(pw: &str) -> i32 {
+    let mut m = 0;
+    if pw.chars().count() >= 8 {
+        m |= 1;
+    }
+    if pw.chars().any(|c| c.is_uppercase()) && pw.chars().any(|c| c.is_lowercase()) {
+        m |= 2;
+    }
+    if pw.chars().any(|c| c.is_numeric()) {
+        m |= 4;
+    }
+    if pw.chars().any(|c| !c.is_alphanumeric() && !c.is_whitespace()) {
+        m |= 8;
+    }
+    m
 }
 
 fn start_job_ui(app: &VaultpackWindow, backup: bool, target: &str) {
@@ -784,7 +806,7 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
                 s.last_log = sum.log();
                 s.manual = sum.manual_programs.clone();
             }
-            show_summary(app, &title, &text, manual);
+            show_summary(app, &title, &text, manual, if issues { 1 } else { 0 });
         }
         Err(msg) => {
             let cancelled = msg.contains("cancelled");
@@ -794,7 +816,7 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
                 (false, Job::Backup) => l(app, "Backup failed", "فشل النسخ"),
                 (false, _) => l(app, "Restore failed", "فشلت الاستعادة"),
             };
-            show_summary(app, &title, &msg, false);
+            show_summary(app, &title, &msg, false, 2);
             st.borrow_mut().last_log = msg;
         }
     }
@@ -1000,7 +1022,6 @@ mod winapi {
     }
 }
 
-#[cfg(windows)]
 fn animations_enabled() -> bool {
     #[cfg(windows)]
     {
@@ -1159,6 +1180,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
     });
+    app.global::<App>().on_password_rules(|pw| password_rules(&pw));
     app.global::<App>().on_start_backup({
         let (w, st) = (w.clone(), st.clone());
         move || {
@@ -1541,7 +1563,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // Open centred instead of at the cascading spot Windows picks, which moves on every launch.
     #[cfg(windows)]
     {
-        if let Some((x, y)) = winapi::centred_origin(1080.0, 720.0) {
+        if let Some((x, y)) = winapi::centred_origin(1280.0, 820.0) {
             app.window().set_position(slint::PhysicalPosition::new(x, y));
         }
     }

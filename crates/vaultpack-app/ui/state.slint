@@ -109,6 +109,16 @@ export global Tr {
     in property <string> phase-scan: "Scan";
     in property <string> phase-write: "Write archive";
     in property <string> phase-verify: "Verify";
+    in property <string> hold-to-start: "Hold to start";
+    in property <string> keep-holding: "Keep holding…";
+    in property <string> pw-len: "At least 8 characters";
+    in property <string> pw-case: "Upper and lower case letters";
+    in property <string> pw-digit: "A number";
+    in property <string> pw-symbol: "A symbol";
+    in property <string> pw-weak: "Weak";
+    in property <string> pw-fair: "Fair";
+    in property <string> pw-good: "Good";
+    in property <string> pw-strong: "Strong";
 }
 
 export global App {
@@ -187,7 +197,17 @@ export global App {
     in-out property <string> counters;
     in-out property <string> files-done;
 
+    // Where Start backup sat when its hold completed, in window coordinates. The progress view
+    // grows its bar out of that rectangle. Cleared once a view has used it.
+    in-out property <bool> launch-armed: false;
+    in-out property <length> launch-x;
+    in-out property <length> launch-y;
+    in-out property <length> launch-width;
+    in-out property <length> launch-height;
+
     in-out property <bool> summary-open: false;
+    // 0 finished cleanly, 1 finished with warnings, 2 failed, cancelled or could not open.
+    in-out property <int> summary-kind: 0;
     in-out property <string> summary-title;
     in-out property <string> summary-text;
     in-out property <bool> summary-has-manual: false;
@@ -227,6 +247,8 @@ export global App {
     callback close-summary();
     callback export-log();
     callback export-programs();
+    // Password rules met, as bits: 1 length, 2 upper and lower case, 4 digit, 8 symbol.
+    pure callback password-rules(string) -> int;
 
     // The engine has no interactive "ask" mode; the list shows the four real policies.
     // Maps between list rows and engine indices (0 keep both, 1 overwrite, 2 skip, 4 overwrite if older).
