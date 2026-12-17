@@ -282,16 +282,23 @@ export component Toggle inherits Rectangle {
     accessible-checkable: true;
     accessible-checked: root.checked;
     accessible-action-default => { root.checked = !root.checked; root.toggled(root.checked); }
-    // Squash: pressing flattens the knob and stretches it toward the side it will travel to,
-    // pinned to its current edge so it never leaves the track.
+    // Squash: pressing flattens the knob and stretches it toward the side it will travel to.
+    // Only `pos` (0 off, 1 on) and `stretch` animate; x is derived from both every frame, so
+    // the knob always fits inside the 3px inset and never restarts its own animation mid-move.
+    property <float> pos: root.checked ? 1 : 0;
+    animate pos { duration: Theme.d-med; easing: Ease.bounce; }
+    property <float> stretch: ta.pressed ? 1 : 0;
+    animate stretch { duration: Theme.d-fast; easing: ease-out; }
+    property <length> inset: 3px;
+    property <length> kw: 16px + 6px * root.stretch;
+    property <length> kh: 16px - 2px * root.stretch;
     Rectangle {
-        width: ta.pressed ? 22px : 16px;
-        height: ta.pressed ? 14px : 16px;
-        border-radius: self.height / 2;
-        background: checked ? Theme.on-accent : Theme.muted;
-        y: (root.height - self.height) / 2;
-        x: checked ? root.width - 3px - self.width : 3px;
-        animate x, width, height { duration: Theme.d-med; easing: Ease.bounce; }
+        width: root.kw;
+        height: root.kh;
+        x: root.inset + (root.width - 2 * root.inset - root.kw) * root.pos;
+        y: (root.height - root.kh) / 2;
+        border-radius: root.kh / 2;
+        background: root.checked ? Theme.on-accent : Theme.muted;
         animate background { duration: Theme.d-fast; }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; root.toggled(root.checked); } }

@@ -304,9 +304,9 @@ fn programs_info(app: &VaultpackWindow, list: &[Program]) {
 fn remap_of(app: &VaultpackWindow) -> Remap {
     let a = app.global::<App>();
     let root = a.get_restore_root().to_string();
-    let (from, to) = (a.get_drive_from().to_string(), a.get_drive_to().to_string());
-    let map = if from.trim().is_empty() || to.trim().is_empty() { String::new() } else { format!("{}={}", from.trim(), to.trim()) };
-    Remap { drives: parse_drive_map(&map), root: if root.trim().is_empty() { None } else { Some(PathBuf::from(root.trim())) } }
+    // Drive letters are never remapped from the UI: files go back to their original paths or
+    // under the chosen folder.
+    Remap { drives: Default::default(), root: if root.trim().is_empty() { None } else { Some(PathBuf::from(root.trim())) } }
 }
 
 fn refresh_tree(app: &VaultpackWindow, st: &Shared) {

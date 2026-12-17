@@ -58,7 +58,6 @@ export global Tr {
     in property <string> skip: "Skip";
     in property <string> keep-both: "Keep both";
     in property <string> overwrite-older: "Overwrite only if older";
-    in property <string> drive-map: "Drive remap";
     in property <string> resolved: "Target";
     in property <string> do-restore: "Restore";
     in property <string> restore-note: "Every restored file is checked against its hash";
@@ -90,8 +89,6 @@ export global Tr {
     in property <string> save-to: "Save to";
     in property <string> restore-folder: "Restore to folder";
     in property <string> restore-folder-ph: "Choose a folder";
-    in property <string> from-drive: "Backed up from";
-    in property <string> to-drive: "Restore to";
     in property <string> defaults: "Defaults";
     in property <string> appearance: "Appearance";
     in property <string> about: "About";
@@ -167,8 +164,6 @@ export global App {
     // 0 = original paths, 1 = another folder (restore-root holds it).
     in-out property <int> restore-mode: 0;
     in-out property <string> restore-root;
-    in-out property <string> drive-from;
-    in-out property <string> drive-to;
     in-out property <string> resolved-path;
     // Restore-side administrator banner (protected targets, Wi-Fi import).
     in-out property <bool> restore-need-admin: false;

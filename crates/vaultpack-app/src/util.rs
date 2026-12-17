@@ -51,18 +51,3 @@ pub fn date_stamp(secs: i64) -> String {
     let y = if m <= 2 { y + 1 } else { y };
     format!("{:04}{:02}{:02}", y, m, d)
 }
-
-pub fn parse_drive_map(s: &str) -> std::collections::HashMap<char, char> {
-    let mut map = std::collections::HashMap::new();
-    for part in s.split(|c| c == ',' || c == ';' || c == ' ').filter(|p| !p.is_empty()) {
-        let mut it = part.split('=');
-        if let (Some(a), Some(b)) = (it.next(), it.next()) {
-            if let (Some(a), Some(b)) = (a.trim().chars().next(), b.trim().chars().next()) {
-                if a.is_ascii_alphabetic() && b.is_ascii_alphabetic() {
-                    map.insert(a.to_ascii_uppercase(), b.to_ascii_uppercase());
-                }
-            }
-        }
-    }
-    map
-}

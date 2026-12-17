@@ -21,7 +21,7 @@
 
 ## Why Vaultpack
 
-Reinstalling Windows means hunting down your documents, re-adding Wi-Fi passwords, signing back into browsers and remembering which programs you had. Vaultpack gathers all of that into a single `.vpk` file. On the fresh install you open that file, choose what to bring back, and Vaultpack puts every file where it belongs, even if your user name or drive letters changed.
+Reinstalling Windows means hunting down your documents, re-adding Wi-Fi passwords, signing back into browsers and remembering which programs you had. Vaultpack gathers all of that into a single `.vpk` file. On the fresh install you open that file, choose what to bring back, and Vaultpack puts every file where it belongs, even if your user name changed.
 
 - **One file.** Everything lands in one `.vpk` archive you can keep on a USB drive or in the cloud.
 - **Verified.** Each file is hashed when it is packed and checked again when it is restored.
@@ -32,7 +32,7 @@ Reinstalling Windows means hunting down your documents, re-adding Wi-Fi password
 
 | 1. Pick | 2. Pack | 3. Restore |
 |---|---|---|
-| Drop files and folders on the window, then switch on browser profiles, Wi-Fi networks or installed programs. | Choose a compression level and an optional password. Vaultpack writes the archive and verifies it before it is renamed into place. | On the new PC, open the `.vpk`, tick what you want back, remap drives if needed, and restore. Every file is hash-checked. |
+| Drop files and folders on the window, then switch on browser profiles, Wi-Fi networks or installed programs. | Choose a compression level and an optional password. Vaultpack writes the archive and verifies it before it is renamed into place. | On the new PC, open the `.vpk`, tick what you want back, pick where it goes, and restore. Every file is hash-checked. |
 
 <table>
   <tr>
@@ -68,7 +68,7 @@ Reinstalling Windows means hunting down your documents, re-adding Wi-Fi password
 ### Restore
 - Archive tree with tri-state checkboxes, sizes, search, select all, deselect all and invert
 - Paths such as `%USERPROFILE%` and `%APPDATA%` resolve for the current user automatically
-- Restore to the original paths or to another folder, and remap drive letters (for example `D:` to `E:`)
+- Restore to the original paths or to another folder
 - When a file already exists: keep both, overwrite, skip, or overwrite only if older
 - Timestamps, attributes and empty folders are restored
 - Protected locations are detected, with a one-click relaunch as administrator

@@ -56,7 +56,6 @@ pub fn apply_tr(t: &crate::Tr<'_>, ar: bool) {
         set_skip: "Skip", "تخطي";
         set_keep_both: "Keep both", "الاحتفاظ بالاثنين";
         set_overwrite_older: "Overwrite only if older", "استبدال إذا كان أقدم";
-        set_drive_map: "Drive remap", "تغيير القرص";
         set_resolved: "Target", "الوجهة";
         set_do_restore: "Restore", "استعادة";
         set_restore_note: "Every restored file is checked against its hash", "يُتحقق من كل ملف مستعاد مقابل البصمة الخاصة به";
@@ -88,8 +87,6 @@ pub fn apply_tr(t: &crate::Tr<'_>, ar: bool) {
         set_save_to: "Save to", "الحفظ في";
         set_restore_folder: "Restore to folder", "استعادة إلى مجلد";
         set_restore_folder_ph: "Choose a folder", "اختر مجلدًا";
-        set_from_drive: "Backed up from", "المحفوظ من";
-        set_to_drive: "Restore to", "استعادة إلى";
         set_defaults: "Defaults", "الإعدادات الافتراضية";
         set_appearance: "Appearance", "المظهر";
         set_about: "About", "حول";

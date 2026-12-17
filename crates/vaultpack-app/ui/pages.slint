@@ -572,17 +572,6 @@ export component RestorePage inherits Rectangle {
                             edited(t) => { App.remap-changed(); }
                         }
                     }
-                    VerticalLayout {
-                        spacing: 6px;
-                        vertical-stretch: 0;
-                        Label { text: Tr.drive-map; }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            if !Theme.rtl: VerticalLayout { spacing: 4px; Text { text: Tr.from-drive; color: Theme.muted; font-size: 13px; horizontal-alignment: Theme.start; overflow: elide; } Field { text <=> App.drive-from; mono: true; placeholder: "D:"; edited(t) => { App.remap-changed(); } } }
-                            VerticalLayout { spacing: 4px; Text { text: Tr.to-drive; color: Theme.muted; font-size: 13px; horizontal-alignment: Theme.start; overflow: elide; } Field { text <=> App.drive-to; mono: true; placeholder: "E:"; edited(t) => { App.remap-changed(); } } }
-                            if Theme.rtl: VerticalLayout { spacing: 4px; Text { text: Tr.from-drive; color: Theme.muted; font-size: 13px; horizontal-alignment: Theme.start; overflow: elide; } Field { text <=> App.drive-from; mono: true; placeholder: "D:"; edited(t) => { App.remap-changed(); } } }
-                        }
-                    }
                     LabeledBlock {
                         label: Tr.conflict;
                         Select {
@@ -714,6 +703,32 @@ component Step inherits HorizontalLayout {
 //  - A backup started by holding Start backup grows its bar out of that button: the filled
 //    button flies into the bar's slot and drains to the real progress.
 //  - When a job finishes cleanly, the full bar folds into a circle and an accent checkmark draws.
+// A pill or circle with a glossy face: the base fill, a soft white sheen over the top half
+// and a light rim, matching the raised controls. `shine` fades the gloss in.
+component GlossDisc inherits Rectangle {
+    in property <brush> fill;
+    in property <float> shine: 1;
+    border-radius: self.height / 2;
+    clip: true;
+    background: root.fill;
+    Rectangle {
+        x: root.width * 0.12;
+        y: 2px;
+        width: root.width * 0.76;
+        height: root.height * 0.46;
+        border-radius: self.height / 2;
+        opacity: root.shine;
+        background: @linear-gradient(180deg, #ffffff73 0%, #ffffff12 100%);
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: @linear-gradient(180deg, #ffffff66 0%, #00000026 100%);
+        opacity: 0.4 + 0.6 * root.shine;
+    }
+    @children
+}
+
 export component ProgressView inherits Rectangle {
     property <bool> had-job: false;
     property <bool> from-button: false;
@@ -850,16 +865,35 @@ export component ProgressView inherits Rectangle {
                 alignment: Theme.rtl ? end : start;
                 vertical-stretch: 0;
                 if Theme.rtl: VerticalLayout { alignment: center; Text { text: App.summary-title; color: Theme.text; font-size: 30px; font-weight: 800; horizontal-alignment: right; overflow: elide; } }
+                // Result badge: a raised tile like the app's buttons, with a glossy disc inside.
+                // After a clean job the folding bar becomes the disc; otherwise the disc is static.
                 slot := Rectangle {
-                    width: 72px;
-                    height: 72px;
-                    // After a clean job the folding bar lands here; otherwise the mark is static.
-                    if !root.success: Rectangle {
-                        border-radius: 36px;
-                        background: root.tone.with-alpha(0.14);
-                        border-width: 2px;
-                        border-color: root.tone;
-                        Icon { source: App.summary-kind == 0 ? Icons.check : Icons.warning; size: 32px; tint: root.tone; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                    width: 84px;
+                    height: 84px;
+                    Rectangle {
+                        transform-origin: { x: self.width / 2, y: self.height / 2 };
+                        transform-scale: root.had-job ? 0.88 + 0.12 * root.fin : 1;
+                        border-radius: 26px;
+                        background: Theme.raised-fill;
+                        border-width: 1px;
+                        border-color: Theme.raised-rim;
+                        Rectangle {
+                            x: 1px;
+                            y: 1px;
+                            width: parent.width - 2px;
+                            height: parent.height * 0.52;
+                            border-top-left-radius: 25px;
+                            border-top-right-radius: 25px;
+                            background: @linear-gradient(180deg, #ffffff17 0%, #ffffff00 100%);
+                        }
+                        if !root.success: GlossDisc {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            width: 56px;
+                            height: 56px;
+                            fill: @linear-gradient(180deg, root.tone.brighter(0.12) 0%, root.tone.darker(0.12) 100%);
+                            Icon { source: App.summary-kind == 0 ? Icons.check : Icons.warning; size: 28px; tint: App.summary-kind == 2 ? #ffffff : Theme.on-accent; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                        }
                     }
                 }
                 if !Theme.rtl: VerticalLayout { alignment: center; Text { text: App.summary-title; color: Theme.text; font-size: 30px; font-weight: 800; horizontal-alignment: left; overflow: elide; } }
@@ -903,39 +937,31 @@ export component ProgressView inherits Rectangle {
         }
     }
 
-    // A clean finish: the full bar folds into the result circle, then the tick draws.
-    if root.success: Rectangle {
+    // A clean finish: the full bar folds into the badge's disc, the gloss comes up, then the
+    // tick draws on it.
+    if root.success: GlossDisc {
         property <length> bx: bar.absolute-position.x - root.absolute-position.x;
         property <length> by: bar.absolute-position.y - root.absolute-position.y;
-        property <length> cx: slot.absolute-position.x - root.absolute-position.x;
-        property <length> cy: slot.absolute-position.y - root.absolute-position.y;
+        property <length> cx: slot.absolute-position.x - root.absolute-position.x + (slot.width - 56px) / 2;
+        property <length> cy: slot.absolute-position.y - root.absolute-position.y + (slot.height - 56px) / 2;
         x: self.bx + (self.cx - self.bx) * root.morph;
         y: self.by + (self.cy - self.by) * root.morph;
-        width: bar.width + (slot.width - bar.width) * root.morph;
-        height: bar.height + (slot.height - bar.height) * root.morph;
-        border-radius: 10px + (slot.width / 2 - 10px) * root.morph;
-        clip: true;
-        background: Theme.accent-soft;
-        border-width: 2px;
-        border-color: Theme.accent;
-        // Solid accent that the bar had, giving way to the soft ring as it lands.
-        Rectangle {
-            border-radius: parent.border-radius;
-            background: Theme.accent-fill;
-            opacity: 1 - Math.max(0, Math.min(1, (root.morph - 0.55) / 0.4));
-        }
+        width: bar.width + (56px - bar.width) * root.morph;
+        height: bar.height + (56px - bar.height) * root.morph;
+        fill: Theme.accent-fill;
+        shine: Math.max(0, Math.min(1, (root.morph - 0.5) / 0.5));
         // Checkmark drawn stroke by stroke: short leg, then the long one.
         property <float> d1: Math.min(1, root.draw / 0.35);
         property <float> d2: Math.max(0, Math.min(1, (root.draw - 0.35) / 0.65));
         if root.draw > 0.01: Path {
             x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 40px;
-            height: 40px;
+            y: (parent.height - self.height) / 2 + 1px;
+            width: 32px;
+            height: 32px;
             viewbox-width: 24;
             viewbox-height: 24;
-            stroke: Theme.accent;
-            stroke-width: 3.5px;
+            stroke: Theme.on-accent;
+            stroke-width: 3.2px;
             stroke-line-cap: round;
             stroke-line-join: round;
             commands: "M 5 12.5 L " + (5 + 5 * parent.d1) + " " + (12.5 + 5 * parent.d1) + (parent.d2 > 0 ? " L " + (10 + 9 * parent.d2) + " " + (17.5 - 10 * parent.d2) : "");
