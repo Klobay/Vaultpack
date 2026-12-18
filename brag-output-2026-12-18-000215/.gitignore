@@ -1,0 +1,11 @@
+# Rendered frames, app clips, stills, copied fonts/logo and intermediate media are rebuilt by
+# the scratch renderer (app clips), work/render.js (frames) and work/music.py (audio)
+work/frames/
+work/stills/
+work/clip_b/
+work/clip_r/
+work/fonts/
+work/logo.png
+work/*.wav
+work/raw.mp4
+work/*.png

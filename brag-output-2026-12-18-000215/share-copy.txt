@@ -1,0 +1,1 @@
+Reinstalling Windows? Vaultpack packs your files, browser profiles, Wi-Fi networks and program list into one file, then puts it all back, every file checked against its hash. v1.3.0 is out, and it now updates itself. Free for Windows 10 & 11: vaultpack.netlify.app

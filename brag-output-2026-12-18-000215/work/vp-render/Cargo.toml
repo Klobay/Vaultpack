@@ -1,0 +1,12 @@
+[package]
+name = "vp-render"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+[dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "renderer-software", "software-renderer-systemfonts", "software-renderer-path", "image-default-formats"] }
+i-slint-core = { version = "=1.19.1", features = ["image-decoders", "svg"] }
+[build-dependencies]
+slint-build = "=1.19.1"
+[profile.dev]
+opt-level = 2
