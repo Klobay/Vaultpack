@@ -58,7 +58,7 @@ pub fn tokenise(env: &Env, abs: &str) -> (String, Option<char>) {
         if let Some(base) = env.get(t) {
             let base = norm(strip_verbatim(base));
             let base = base.trim_end_matches('\\').to_string();
-            if !base.is_empty() && starts_with_ci(&path, &base) && best.map_or(true, |(_, l)| base.len() > l) {
+            if !base.is_empty() && starts_with_ci(&path, &base) && best.is_none_or(|(_, l)| base.len() > l) {
                 best = Some((t, base.len()));
             }
         }

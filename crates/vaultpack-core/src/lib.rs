@@ -3,6 +3,7 @@ pub mod crypto;
 pub mod error;
 pub mod format;
 pub mod fsmeta;
+pub mod help;
 pub mod paths;
 pub mod presets;
 pub mod restore;

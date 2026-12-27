@@ -2,7 +2,7 @@ pub fn fmt_count(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -26,7 +26,7 @@ pub fn fmt_size(b: u64) -> String {
 }
 
 pub fn fmt_eta(secs: f64) -> String {
-    if !secs.is_finite() || secs < 0.0 || secs > 359_999.0 {
+    if !secs.is_finite() || !(0.0..=359_999.0).contains(&secs) {
         return "--:--".into();
     }
     let s = secs as u64;
@@ -52,17 +52,8 @@ pub fn date_stamp(secs: i64) -> String {
     format!("{:04}{:02}{:02}", y, m, d)
 }
 
-pub fn parse_drive_map(s: &str) -> std::collections::HashMap<char, char> {
-    let mut map = std::collections::HashMap::new();
-    for part in s.split(|c| c == ',' || c == ';' || c == ' ').filter(|p| !p.is_empty()) {
-        let mut it = part.split('=');
-        if let (Some(a), Some(b)) = (it.next(), it.next()) {
-            if let (Some(a), Some(b)) = (a.trim().chars().next(), b.trim().chars().next()) {
-                if a.is_ascii_alphabetic() && b.is_ascii_alphabetic() {
-                    map.insert(a.to_ascii_uppercase(), b.to_ascii_uppercase());
-                }
-            }
-        }
-    }
-    map
+/// "2026-12-27" for a Unix time, for lists where the date is enough.
+pub fn fmt_date(secs: i64) -> String {
+    let d = date_stamp(secs);
+    format!("{}-{}-{}", &d[0..4], &d[4..6], &d[6..8])
 }

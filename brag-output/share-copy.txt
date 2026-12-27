@@ -1,0 +1,1 @@
+Reinstalling Windows? Vaultpack packs your files, browser profiles, Wi-Fi networks and program list into one .vpk file, then puts everything back where it belongs, even on a new drive letter. Every file is hash-checked on the way back. Free and open source: vaultpack.netlify.app

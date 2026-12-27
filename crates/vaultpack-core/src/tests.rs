@@ -314,3 +314,189 @@ fn elevation_matches_net_session() {
     let net = std::process::Command::new("net").arg("session").output().map(|o| o.status.success()).unwrap_or(false);
     assert_eq!(RealSystem.is_elevated(), net);
 }
+
+/// A PC whose netsh has no Wi-Fi to talk to and which has no winget installed.
+struct Bare;
+
+impl System for Bare {
+    fn run(&self, program: &str, _: &[&str]) -> Result<String> {
+        Err(VaultError::System(format!("{} failed", program)))
+    }
+    fn run_code(&self, program: &str, _: &[&str]) -> Result<(i32, String)> {
+        match program {
+            "netsh" => Ok((1, "The Wireless AutoConfig Service (wlansvc) is not running.\r\n".into())),
+            _ => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "program not found").into()),
+        }
+    }
+    fn is_elevated(&self) -> bool {
+        true
+    }
+    fn process_running(&self, _: &str) -> bool {
+        false
+    }
+    fn kill_process(&self, _: &str) -> bool {
+        false
+    }
+}
+
+#[test]
+fn wifi_export_without_wlan_explains() {
+    let d = tempfile::tempdir().unwrap();
+    let err = presets::export_wifi(&Bare, &d.path().join("w")).unwrap_err().to_string();
+    assert!(err.contains("wlansvc"), "{}", err);
+}
+
+#[test]
+fn wifi_restore_without_admin_explains() {
+    let d = tempfile::tempdir().unwrap();
+    let src = vec![Source::Virtual { name: "Home.xml".into(), data: b"<WLANProfile><name>Home</name></WLANProfile>".to_vec(), group: "wifi/Home".into() }];
+    let dest = d.path().join("w.vpk");
+    let (tx, _rx) = mpsc::channel();
+    let ctl = Control::new();
+    run_backup(&opts(src, &dest, None, mock(true)), &ctl, &tx).unwrap();
+    let arc = open(&dest, None).unwrap();
+    let s = run_restore(&arc, &ropts(d.path(), mock(false)), &ctl, &tx).unwrap();
+    assert_eq!(s.skipped.len(), 1);
+    assert!(s.help.iter().any(|h| *h == crate::help::WIFI_NEEDS_ADMIN));
+}
+
+#[test]
+fn programs_without_winget_go_manual() {
+    let sys = mock(true);
+    let list = presets::list_programs(sys.as_ref());
+    let d = tempfile::tempdir().unwrap();
+    let src: Vec<Source> = list.iter().map(|p| Source::Virtual { name: format!("{}.json", p.name), data: serde_json::to_vec(p).unwrap(), group: format!("programs/{}", p.name) }).collect();
+    let dest = d.path().join("p.vpk");
+    let (tx, _rx) = mpsc::channel();
+    let ctl = Control::new();
+    run_backup(&opts(src, &dest, None, sys), &ctl, &tx).unwrap();
+    let arc = open(&dest, None).unwrap();
+    let s = run_restore(&arc, &ropts(d.path(), Arc::new(Bare)), &ctl, &tx).unwrap();
+    assert_eq!(s.manual_programs.len(), 2);
+    assert!(s.help.iter().any(|h| *h == crate::help::WINGET_MISSING));
+}
+
+#[test]
+fn winget_list_parses_any_language() {
+    let german = "   - \r   \\ \rName                          ID                    Version   Verfügbar Quelle\r\n\
+                  --------------------------------------------------------------------------------------\r\n\
+                  Git                           Git.Git               2.45.1              winget\r\n\
+                  Microsoft Visual Studio Code  Microsoft.VisualStudi… 1.90      1.91      winget\r\n\
+                  7-Zip 24.06 (x64)             7zip.7zip             24.06               winget\r\n";
+    let rows = presets::parse_winget_list(german);
+    assert_eq!(rows, vec![("Git".to_string(), "Git.Git".to_string()), ("7-Zip 24.06 (x64)".to_string(), "7zip.7zip".to_string())]);
+    let english = "Name  Id       Version\n--------------------\nGit   Git.Git  2.0\n";
+    assert_eq!(presets::parse_winget_list(english), vec![("Git".to_string(), "Git.Git".to_string())]);
+}
+
+#[test]
+fn winget_codes_explained() {
+    use presets::InstallOutcome::*;
+    assert_eq!(presets::winget_outcome(0, "").unwrap(), Installed);
+    assert_eq!(presets::winget_outcome(0x8A15_002Bu32 as i32, "No available upgrade found.").unwrap(), AlreadyInstalled);
+    assert_eq!(presets::winget_outcome(0x8A15_0109u32 as i32, "").unwrap(), NeedsRestart);
+    let running = presets::winget_outcome(0x8A15_0101u32 as i32, "").unwrap_err().to_string();
+    assert!(running.contains("close it") && running.contains("0x8A150101"), "{}", running);
+    let unknown = presets::winget_outcome(7, "Installer failed with exit code: 1603\r\n").unwrap_err().to_string();
+    assert!(unknown.contains("1603"), "{}", unknown);
+}
+
+#[test]
+fn firefox_profile_registered_fresh() {
+    let d = tempfile::tempdir().unwrap();
+    let base = d.path().join("Mozilla/Firefox");
+    fs::create_dir_all(base.join("Profiles/ab12.default-release")).unwrap();
+    presets::register_gecko_profiles(&base, &["ab12.default-release".into()]).unwrap();
+    let ini = fs::read_to_string(base.join("profiles.ini")).unwrap();
+    assert!(ini.contains("[General]"));
+    assert!(ini.contains("Path=Profiles/ab12.default-release"));
+    assert!(ini.contains("Name=default-release"));
+    assert!(ini.contains("Default=1"));
+}
+
+#[test]
+fn firefox_profile_replaces_new_install_default() {
+    let d = tempfile::tempdir().unwrap();
+    let base = d.path();
+    fs::create_dir_all(base.join("Profiles/old1.default-release")).unwrap();
+    fs::write(base.join("profiles.ini"), "[Install308046B0AF4A39CB]\r\nDefault=Profiles/new9.default-release\r\nLocked=1\r\n\r\n[Profile0]\r\nName=default-release\r\nIsRelative=1\r\nPath=Profiles/new9.default-release\r\nDefault=1\r\n\r\n[General]\r\nStartWithLastProfile=1\r\nVersion=2\r\n").unwrap();
+    fs::write(base.join("installs.ini"), "[308046B0AF4A39CB]\r\nDefault=Profiles/new9.default-release\r\nLocked=1\r\n").unwrap();
+    presets::register_gecko_profiles(base, &["old1.default-release".into()]).unwrap();
+    let ini = fs::read_to_string(base.join("profiles.ini")).unwrap();
+    assert!(ini.contains("[Install308046B0AF4A39CB]\r\nDefault=Profiles/old1.default-release\r\nLocked=1"), "{}", ini);
+    assert!(ini.contains("[Profile0]\r\nName=default-release\r\nIsRelative=1\r\nPath=Profiles/new9.default-release\r\n\r\n"), "{}", ini);
+    assert!(ini.contains("[Profile1]\r\nName=default-release\r\nIsRelative=1\r\nPath=Profiles/old1.default-release\r\nDefault=1"), "{}", ini);
+    assert!(fs::read_to_string(base.join("installs.ini")).unwrap().contains("Default=Profiles/old1.default-release"));
+    // Registering again does not add a duplicate entry.
+    presets::register_gecko_profiles(base, &["old1.default-release".into()]).unwrap();
+    assert_eq!(fs::read_to_string(base.join("profiles.ini")).unwrap().matches("Path=Profiles/old1.default-release").count(), 1);
+}
+
+/// Backs up a Firefox profile under one user's %APPDATA% and restores it into another's: the
+/// profile must land under the new Profiles folder and be listed in the new profiles.ini.
+/// Windows-only because restore targets are Windows paths.
+#[cfg(windows)]
+#[test]
+fn firefox_restore_registers_profile() {
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    let prof = old.path().join("Mozilla\\Firefox\\Profiles\\ab12.default-release");
+    fs::create_dir_all(&prof).unwrap();
+    fs::write(prof.join("places.sqlite"), "bookmarks").unwrap();
+    let old_env = Env::default().with("APPDATA", &old.path().to_string_lossy());
+    let src = vec![Source::Path { path: prof.clone(), group: Some("browsers/Firefox/ab12.default-release".into()) }];
+    let dest = old.path().join("f.vpk");
+    let (tx, _rx) = mpsc::channel();
+    let ctl = Control::new();
+    let mut o = opts(src, &dest, None, mock(true));
+    o.env = old_env;
+    run_backup(&o, &ctl, &tx).unwrap();
+    let arc = open(&dest, None).unwrap();
+    let mut r = ropts(new.path(), mock(true));
+    r.remap.root = None;
+    r.env = Env::default().with("APPDATA", &new.path().to_string_lossy());
+    let s = run_restore(&arc, &r, &ctl, &tx).unwrap();
+    assert!(s.failed.is_empty(), "{:?}", s.failed);
+    let base = new.path().join("Mozilla\\Firefox");
+    assert!(base.join("Profiles\\ab12.default-release\\places.sqlite").exists());
+    assert!(fs::read_to_string(base.join("profiles.ini")).unwrap().contains("Path=Profiles/ab12.default-release"));
+}
+
+#[test]
+fn item_lines_translate_to_arabic() {
+    use crate::help::arabic;
+    assert_eq!(arabic("already exists"), "موجود مسبقًا");
+    assert_eq!(arabic("the program is running; close it and try again (winget code 0x8A150101)"), "البرنامج قيد التشغيل؛ أغلقه وحاول مجددًا (رمز winget 0x8A150101\u{200E})");
+    assert_eq!(arabic("Destination may not have enough free space (120 MiB free, up to 4096 MiB needed)"), "قد لا تكفي المساحة في الوجهة (120\u{200E} ميغابايت متاحة، وقد يلزم حتى 4096\u{200E} ميغابايت)");
+    assert_eq!(arabic("Windows refused it: The Wireless AutoConfig Service (wlansvc) is not running."), "رفضه Windows: The Wireless AutoConfig Service (wlansvc) is not running.\u{200E}");
+    assert_eq!(arabic("firefox.exe was open during the restore"), "كان firefox.exe\u{200E} مفتوحًا أثناء الاستعادة");
+    // Text that is not one of ours (a path, a message from Windows) is left alone.
+    assert_eq!(arabic("C:\\Users\\me\\a.txt"), "C:\\Users\\me\\a.txt");
+    // Every English template the core writes must stay in step with the table.
+    for (code, _) in [(0x8A15_0101u32, ()), (0x8A15_0008, ()), (0x8A15_0010, ()), (0x8A15_0014, ()), (0x8A15_0105, ()), (0x8A15_010F, ())] {
+        let msg = presets::winget_outcome(code as i32, "").unwrap_err().to_string().trim_start_matches("System command failed: ").to_string();
+        assert!(arabic(&msg).contains("رمز winget"), "{}", msg);
+        assert!(!arabic(&msg).starts_with("the "), "{}", msg);
+    }
+}
+
+/// A clean run must carry no tips and no warnings, whatever presets it included.
+#[test]
+fn clean_runs_have_no_tips() {
+    let d = tempfile::tempdir().unwrap();
+    let ud = d.path().join("src/Default");
+    fs::create_dir_all(&ud).unwrap();
+    fs::write(ud.join("Bookmarks"), "{}").unwrap();
+    let sys = mock(true);
+    let mut src = vec![Source::Path { path: ud.clone(), group: Some("browsers/Chrome/Default".into()) }];
+    src.push(Source::Virtual { name: "Git.json".into(), data: serde_json::to_vec(&Program { name: "Git".into(), version: "2".into(), publisher: String::new(), winget_id: Some("Git.Git".into()) }).unwrap(), group: "programs/Git".into() });
+    let dest = d.path().join("c.vpk");
+    let (tx, _rx) = mpsc::channel();
+    let ctl = Control::new();
+    let b = run_backup(&opts(src, &dest, None, sys.clone()), &ctl, &tx).unwrap();
+    assert!(b.help.is_empty() && b.skipped.is_empty() && b.failed.is_empty(), "{:?}", b.help);
+    let arc = open(&dest, None).unwrap();
+    let s = run_restore(&arc, &ropts(&d.path().join("out"), sys), &ctl, &tx).unwrap();
+    assert!(s.help.is_empty(), "{:?}", s.help);
+    assert!(s.warnings.is_empty() && s.skipped.is_empty() && s.failed.is_empty());
+}

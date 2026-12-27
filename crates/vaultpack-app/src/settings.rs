@@ -1,19 +1,44 @@
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// How many archives the Restore page lists.
+const RECENT_MAX: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
-    pub out_dir: String,
+    /// Folder of the last archive saved; the save dialog opens there. Versions before 1.4 kept
+    /// a fixed output folder under the name `out_dir`.
+    #[serde(default, alias = "out_dir")]
+    pub last_dir: String,
     pub level: i32,
-    pub excludes: String,
     pub theme: i32,
     pub language: i32,
     pub policy: i32,
+    /// Look for a new version at start. Missing in settings files from before it existed.
+    #[serde(default = "yes")]
+    pub auto_update: bool,
+    /// Archives made or opened lately, newest first.
+    #[serde(default)]
+    pub recent: Vec<String>,
+}
+
+impl Settings {
+    /// Puts an archive at the top of the recent list, once.
+    pub fn remember(&mut self, archive: &Path) {
+        let p = archive.to_string_lossy().to_string();
+        self.recent.retain(|r| !r.eq_ignore_ascii_case(&p));
+        self.recent.insert(0, p);
+        self.recent.truncate(RECENT_MAX);
+    }
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { out_dir: String::new(), level: 1, excludes: vaultpack_core::default_excludes().join(", "), theme: 0, language: 0, policy: 0 }
+        Settings { last_dir: String::new(), level: 1, theme: 0, language: 0, policy: 0, auto_update: true, recent: Vec::new() }
     }
 }
 

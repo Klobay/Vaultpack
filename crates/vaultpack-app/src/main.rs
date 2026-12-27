@@ -5,6 +5,7 @@ slint::include_modules!();
 mod settings;
 mod tr_table;
 mod tree;
+mod update;
 mod util;
 
 use settings::{Profile, Settings};
@@ -43,12 +44,9 @@ struct State {
     ctl: Option<Arc<Control>>,
     rx: Option<Receiver<Event>>,
     job: Job,
-    // Scan results carry the generation they were started in; a newer generation
-    // (exclude rules changed) makes older results stale.
-    scan_gen: u64,
-    scan_tx: Sender<(u64, PathBuf, vp::ItemInfo)>,
-    scan_rx: Receiver<(u64, PathBuf, vp::ItemInfo)>,
-    rescan_at: Option<Instant>,
+    // Item scans run off the UI thread and report their path and result here.
+    scan_tx: Sender<(PathBuf, vp::ItemInfo)>,
+    scan_rx: Receiver<(PathBuf, vp::ItemInfo)>,
     // Slow preset detection runs off the UI thread and reports back here.
     bg_tx: Sender<Bg>,
     bg_rx: Receiver<Bg>,
@@ -57,18 +55,27 @@ struct State {
     // Persistent tree model, updated row by row instead of being replaced.
     tree_model: Rc<VecModel<TreeRow>>,
     selected_node: Option<usize>,
-    started: Instant,
     last_t: Instant,
     last_done: u64,
     speed: f64,
-    total_files: u64,
     settings: Settings,
     sys: Arc<dyn System>,
     env: Env,
     elevated: bool,
     last_log: String,
     manual: Vec<presets::Program>,
-    password_used: Option<String>,
+    /// The newer release found by the last check, and what that check said.
+    update_rel: Option<update::Release>,
+    update_found: UpdateFound,
+    update_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+}
+
+#[derive(Clone)]
+enum UpdateFound {
+    NotChecked,
+    UpToDate,
+    Available(String),
+    CheckFailed(update::Text),
 }
 
 /// Results of background detection work.
@@ -76,6 +83,9 @@ enum Bg {
     Browsers(Vec<BrowserProfile>),
     Programs(Vec<Program>),
     Running(Vec<bool>),
+    /// An update check finished; `true` when the user asked for it.
+    UpdateChecked(bool, Result<Option<update::Release>, update::Text>),
+    Update(update::Msg),
 }
 
 /// Picks the English or Arabic text for strings produced on the Rust side.
@@ -95,6 +105,33 @@ fn sync_model<T: Clone + PartialEq + 'static>(m: &VecModel<T>, rows: Vec<T>) {
             m.set_row_data(i, r);
         }
     }
+}
+
+/// Arabic counts take one of four forms: one, two, three to ten, and the rest.
+fn ar_count(n: u64, one: &str, two: &str, few: &str, many: &str) -> String {
+    match n {
+        1 => one.to_string(),
+        2 => two.to_string(),
+        3..=10 => format!("{} {}", fmt_count(n), few),
+        _ => format!("{} {}", fmt_count(n), many),
+    }
+}
+
+fn files_text(app: &VaultpackWindow, n: u64) -> String {
+    l(app, &format!("{} {}", fmt_count(n), if n == 1 { "file" } else { "files" }), &ar_count(n, "ملف واحد", "ملفان", "ملفات", "ملف"))
+}
+
+/// Engine status words in the UI language.
+fn status_text(app: &VaultpackWindow, t: &str) -> String {
+    let ar = match t {
+        "Scanning" => "جارٍ الفحص",
+        "Verifying" => "جارٍ التحقق",
+        "Installing programs" => "جارٍ تثبيت البرامج",
+        "Exporting Wi-Fi profiles" => "جارٍ تصدير شبكات Wi-Fi",
+        "Reading installed programs" => "جارٍ قراءة البرامج المثبتة",
+        _ => return l(app, t, &vp::help::arabic(t)),
+    };
+    l(app, t, ar)
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -145,48 +182,23 @@ fn set_status(app: &VaultpackWindow, kind: i32, text: &str) {
     a.set_status(text.into());
 }
 
-// Exclude rules were removed from the interface, so nothing is skipped silently:
-// every selected file is scanned, counted and backed up.
-fn current_excludes(_app: &VaultpackWindow) -> Vec<String> {
-    Vec::new()
-}
-
 /// "D:" for a path on a lettered drive.
 fn drive_of(p: &str) -> Option<String> {
     let b = p.trim().as_bytes();
     (b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic()).then(|| format!("{}:", (b[0] as char).to_ascii_uppercase()))
 }
 
-/// Facts under the Backup status: free space at the destination, whether it shares a drive
-/// with the selection, and how locked files are read. Only what can be checked now.
-fn status_lines(app: &VaultpackWindow, st: &State, bytes: u64) -> Vec<StatusLine> {
-    let a = app.global::<App>();
+/// Facts under the Backup status: how locked files are read. The destination is only known
+/// once the save dialog closes, so its free space is checked then (see `start_backup`).
+fn status_lines(app: &VaultpackWindow, st: &State) -> Vec<StatusLine> {
     let mut out = Vec::new();
-    let line = |text: String, kind: i32| StatusLine { text: text.into(), kind };
-    let dest = a.get_out_dir().to_string();
-    if let Some(d) = drive_of(&dest) {
-        if let Some(free) = vp::fsmeta::free_space(Path::new(&format!("{}\\", d))) {
-            if bytes > free {
-                out.push(line(l(app, &format!("Only {} free on {}", fmt_size(free), d), &format!("المتاح \u{2066}{}\u{2069} فقط على \u{2066}{}\u{2069}", fmt_size(free), d)), 2));
-            } else {
-                out.push(line(l(app, &format!("{} free on {}", fmt_size(free), d), &format!("\u{2066}{}\u{2069} متاحة على \u{2066}{}\u{2069}", fmt_size(free), d)), 0));
-            }
-        }
-        if !st.items.is_empty() {
-            let same = st.items.iter().any(|i| drive_of(&i.path.to_string_lossy()).as_deref() == Some(d.as_str()));
-            if same {
-                out.push(line(l(app, "Destination is on the same drive as the selection", "الوجهة على نفس قرص الملفات المحددة"), 1));
-            } else {
-                out.push(line(l(app, "Destination is on a different drive", "الوجهة على قرص مختلف"), 0));
-            }
-        }
-    }
     if !st.items.is_empty() {
-        if st.elevated {
-            out.push(line(l(app, "Locked files are read through shadow copy", "تُقرأ الملفات المقفلة عبر النسخ الظلي"), 0));
+        let (text, kind) = if st.elevated {
+            (l(app, "Locked files are read through shadow copy", "تُقرأ الملفات المقفلة عبر النسخ الظلي"), 0)
         } else {
-            out.push(line(l(app, "Locked files may be skipped without administrator rights", "قد تُتخطى الملفات المقفلة دون صلاحيات المسؤول"), 3));
-        }
+            (l(app, "Locked files may be skipped without administrator rights", "قد تُتخطى الملفات المقفلة دون صلاحيات المسؤول"), 3)
+        };
+        out.push(StatusLine { text: text.into(), kind });
     }
     out
 }
@@ -205,9 +217,9 @@ fn update_scan_status(app: &VaultpackWindow, st: &State) {
     }
     let a = app.global::<App>();
     a.set_total_size(fmt_size(bytes).into());
-    a.set_total_files(l(app, &format!("{} {}", fmt_count(files), if files == 1 { "file" } else { "files" }), &format!("{} ملف", fmt_count(files))).into());
+    a.set_total_files(files_text(app, files).into());
     let n = st.items.len() as u64;
-    a.set_items_count(l(app, &format!("{} {}", n, if n == 1 { "item" } else { "items" }), &format!("{} عناصر", n)).into());
+    a.set_items_count(l(app, &format!("{} {}", n, if n == 1 { "item" } else { "items" }), &ar_count(n, "عنصر واحد", "عنصران", "عناصر", "عنصر")).into());
     let unreadable: usize = st.items.iter().filter_map(|i| i.info.as_ref()).map(|i| i.unreadable.len()).sum();
     let wifi_admin = a.get_preset_wifi() && !st.elevated;
     a.set_need_admin(wifi_admin);
@@ -219,48 +231,27 @@ fn update_scan_status(app: &VaultpackWindow, st: &State) {
     } else if unreadable > 0 {
         set_status(app, 1, &l(app, &format!("{} items could not be read and will be skipped", fmt_count(unreadable as u64)), &format!("تعذرت قراءة {} عنصر وسيتم تخطيها", unreadable)));
     } else {
-        set_status(app, 0, "Ready");
+        set_status(app, 0, &l(app, "Ready", "جاهز"));
     }
-    let mut lines = status_lines(app, st, bytes);
+    let mut lines = status_lines(app, st);
     if lines.is_empty() && pending == 0 && !wifi_admin && unreadable == 0 {
         lines.push(StatusLine { text: l(app, "Ready", "جاهز").into(), kind: 0 });
     }
     a.set_status_lines(ModelRc::new(VecModel::from(lines)));
 }
 
-/// Starts a scan of one item in the current generation.
-fn spawn_scan(s: &State, p: PathBuf, excludes: Vec<String>) {
+/// Sizes one item off the UI thread. Nothing is excluded: every selected file is counted and
+/// backed up.
+fn spawn_scan(s: &State, p: PathBuf) {
     let tx = s.scan_tx.clone();
-    let gen = s.scan_gen;
     std::thread::spawn(move || {
-        let set = vp::backup::exclude_set(&excludes).unwrap_or_else(|_| vp::backup::exclude_set(&[]).unwrap());
-        let info = vp::scan_item(&p, &set);
-        let _ = tx.send((gen, p, info));
+        let none = vp::backup::exclude_set(&[]).expect("an empty exclude list always builds");
+        let info = vp::scan_item(&p, &none);
+        let _ = tx.send((p, info));
     });
 }
 
-/// Exclude rules changed: rescan everything so sizes and counts stay honest.
-fn rescan_all(app: &VaultpackWindow, st: &Shared) {
-    let excludes = current_excludes(app);
-    {
-        let mut s = st.borrow_mut();
-        s.scan_gen += 1;
-        s.rescan_at = None;
-        let paths: Vec<PathBuf> = s.items.iter().map(|i| i.path.clone()).collect();
-        for it in s.items.iter_mut() {
-            it.info = None;
-        }
-        for p in paths {
-            spawn_scan(&s, p, excludes.clone());
-        }
-    }
-    let s = st.borrow();
-    refresh_items(app, &s);
-    update_scan_status(app, &s);
-}
-
 fn add_paths(app: &VaultpackWindow, st: &Shared, paths: Vec<PathBuf>) {
-    let excludes = current_excludes(app);
     {
         let mut s = st.borrow_mut();
         for p in paths {
@@ -268,7 +259,7 @@ fn add_paths(app: &VaultpackWindow, st: &Shared, paths: Vec<PathBuf>) {
                 continue;
             }
             s.items.push(ItemState { path: p.clone(), info: None });
-            spawn_scan(&s, p, excludes.clone());
+            spawn_scan(&s, p);
         }
     }
     let s = st.borrow();
@@ -304,9 +295,9 @@ fn programs_info(app: &VaultpackWindow, list: &[Program]) {
 fn remap_of(app: &VaultpackWindow) -> Remap {
     let a = app.global::<App>();
     let root = a.get_restore_root().to_string();
-    let (from, to) = (a.get_drive_from().to_string(), a.get_drive_to().to_string());
-    let map = if from.trim().is_empty() || to.trim().is_empty() { String::new() } else { format!("{}={}", from.trim(), to.trim()) };
-    Remap { drives: parse_drive_map(&map), root: if root.trim().is_empty() { None } else { Some(PathBuf::from(root.trim())) } }
+    // Drive letters are never remapped from the UI: files go back to their original paths or
+    // under the chosen folder.
+    Remap { drives: Default::default(), root: if root.trim().is_empty() { None } else { Some(PathBuf::from(root.trim())) } }
 }
 
 fn refresh_tree(app: &VaultpackWindow, st: &Shared) {
@@ -364,7 +355,7 @@ fn check_admin_needs(app: &VaultpackWindow, st: &State) {
         return;
     }
     let remap = remap_of(app);
-    let wifi = archive.manifest.entries.iter().any(|e| e.group.as_deref().map_or(false, |g| g.starts_with("wifi/")));
+    let wifi = archive.manifest.entries.iter().any(|e| e.group.as_deref().is_some_and(|g| g.starts_with("wifi/")));
     let protected = remap.root.is_none() && archive.manifest.entries.iter().any(|e| !e.virtual_entry && vp::paths::is_protected(&st.env, &vp::target_path(e, &st.env, &remap).to_string_lossy()));
     if wifi || protected {
         a.set_restore_need_admin(true);
@@ -381,7 +372,7 @@ fn load_archive(app: &VaultpackWindow, st: &Shared, path: &Path, password: Optio
         Err(e) => {
             a.set_archive_open(false);
             a.set_needs_password(false);
-            show_summary(app, &l(app, "Cannot open archive", "تعذر فتح الأرشيف"), &e.to_string(), false);
+            show_summary(app, &l(app, "Cannot open archive", "تعذر فتح الأرشيف"), &e.to_string(), false, 2);
             return;
         }
         Ok(enc) => {
@@ -403,7 +394,6 @@ fn load_archive(app: &VaultpackWindow, st: &Shared, path: &Path, password: Optio
                 s.tree = Some(Tree::build(&arc));
                 s.archive = Some(Arc::new(arc));
                 s.archive_path = Some(path.to_path_buf());
-                s.password_used = password.map(|p| p.to_string());
                 s.selected_node = None;
                 // A different archive: start from a fresh list.
                 s.tree_model.set_vec(Vec::new());
@@ -419,6 +409,9 @@ fn load_archive(app: &VaultpackWindow, st: &Shared, path: &Path, password: Optio
             a.set_resolved_path("".into());
             refresh_tree(app, st);
             check_admin_needs(app, &st.borrow());
+            st.borrow_mut().settings.remember(path);
+            save_settings(st);
+            recent_rows(app, st);
         }
         Err(VaultError::WrongPassword) => {
             a.set_needs_password(true);
@@ -428,18 +421,40 @@ fn load_archive(app: &VaultpackWindow, st: &Shared, path: &Path, password: Optio
         Err(e) => {
             a.set_needs_password(false);
             a.set_archive_open(false);
-            show_summary(app, &l(app, "Cannot open archive", "تعذر فتح الأرشيف"), &e.to_string(), false);
+            show_summary(app, &l(app, "Cannot open archive", "تعذر فتح الأرشيف"), &e.to_string(), false, 2);
         }
     }
 }
 
-fn show_summary(app: &VaultpackWindow, title: &str, text: &str, manual: bool) {
+/// `kind`: 0 finished cleanly, 1 finished with warnings, 2 failed or cancelled. Only a clean
+/// finish turns the progress bar into the checkmark.
+fn show_summary(app: &VaultpackWindow, title: &str, text: &str, manual: bool, kind: i32) {
     let a = app.global::<App>();
+    a.set_summary_kind(kind);
     a.set_busy(false);
     a.set_summary_title(title.into());
     a.set_summary_text(text.into());
     a.set_summary_has_manual(manual);
     a.set_summary_open(true);
+}
+
+/// Which password rules a candidate meets, as bits: 1 at least 8 characters, 2 both upper and
+/// lower case letters, 4 a digit, 8 a symbol. Drives the advisory checklist on the Backup page.
+fn password_rules(pw: &str) -> i32 {
+    let mut m = 0;
+    if pw.chars().count() >= 8 {
+        m |= 1;
+    }
+    if pw.chars().any(|c| c.is_uppercase()) && pw.chars().any(|c| c.is_lowercase()) {
+        m |= 2;
+    }
+    if pw.chars().any(|c| c.is_numeric()) {
+        m |= 4;
+    }
+    if pw.chars().any(|c| !c.is_alphanumeric() && !c.is_whitespace()) {
+        m |= 8;
+    }
+    m
 }
 
 fn start_job_ui(app: &VaultpackWindow, backup: bool, target: &str) {
@@ -461,7 +476,21 @@ fn start_job_ui(app: &VaultpackWindow, backup: bool, target: &str) {
     a.set_busy(true);
 }
 
-fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi: bool, programs: Option<Option<Vec<Program>>>, sys: &dyn System, tx: &Sender<Event>) -> Result<Vec<Source>, VaultError> {
+/// Scratch folder for netsh's Wi-Fi XML files. ProgramData is used rather than the user's temp
+/// folder because netsh is given the path as `folder=`/`filename=` and the temp path holds the
+/// user name, which can contain spaces or characters netsh mis-reads. Both callers run elevated.
+fn wifi_scratch(env: &vp::Env) -> PathBuf {
+    let base = env.get("PROGRAMDATA").map(|p| PathBuf::from(p).join("Vaultpack")).unwrap_or_else(std::env::temp_dir);
+    base.join(format!("wifi-{}", std::process::id()))
+}
+
+/// A warning for the summary and its plain-language fix.
+type Note = (String, vp::help::Hint);
+
+/// Collects what to back up. Problems with the optional parts (such as no Wi-Fi on this PC) do
+/// not stop the backup: they come back as (warning, explanation) pairs for the summary.
+fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi: bool, programs: Option<Option<Vec<Program>>>, sys: &dyn System, env: &vp::Env, tx: &Sender<Event>) -> Result<(Vec<Source>, Vec<Note>), VaultError> {
+    let mut notes: Vec<Note> = Vec::new();
     let mut sources: Vec<Source> = items.into_iter().map(|p| Source::Path { path: p, group: None }).collect();
     for b in browsers {
         let group = b.group();
@@ -471,10 +500,15 @@ fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi:
     }
     if want_wifi {
         let _ = tx.send(Event::Status("Exporting Wi-Fi profiles".into()));
-        let scratch = std::env::temp_dir().join(format!("vaultpack-wifi-{}", std::process::id()));
-        for w in presets::export_wifi(sys, &scratch)? {
-            let safe: String = w.name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).collect();
-            sources.push(Source::Virtual { name: format!("{}.xml", safe), data: w.xml, group: format!("wifi/{}", safe) });
+        match presets::export_wifi(sys, &wifi_scratch(env)) {
+            Ok(list) if list.is_empty() => notes.push(("Wi-Fi: no saved networks found".into(), vp::help::WIFI_NONE)),
+            Ok(list) => {
+                for w in list {
+                    let safe: String = w.name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).collect();
+                    sources.push(Source::Virtual { name: format!("{}.xml", safe), data: w.xml, group: format!("wifi/{}", safe) });
+                }
+            }
+            Err(e) => notes.push((format!("Wi-Fi not saved: {}", e.to_string().trim_start_matches("System command failed: ")), vp::help::WIFI_EXPORT_FAILED)),
         }
     }
     if let Some(cached) = programs {
@@ -491,41 +525,92 @@ fn gather_sources(items: Vec<PathBuf>, browsers: Vec<BrowserProfile>, want_wifi:
             sources.push(Source::Virtual { name: format!("{}.json", safe), data: serde_json::to_vec(&p)?, group: format!("programs/{}", safe) });
         }
     }
-    Ok(sources)
+    Ok((sources, notes))
 }
 
-fn start_backup(app: &VaultpackWindow, st: &Shared) {
+/// Answer to a question asked in a native message box.
+fn ask(title: &str, text: &str, buttons: rfd::MessageButtons) -> rfd::MessageDialogResult {
+    rfd::MessageDialog::new().set_level(rfd::MessageLevel::Warning).set_title(title).set_description(text).set_buttons(buttons).show()
+}
+
+/// Reports a small failure (a profile or log that could not be read or written).
+fn report(app: &VaultpackWindow, title: &str, err: &str) {
+    show_summary(app, title, err, false, 2);
+}
+
+/// Saves the settings held in the state.
+fn save_settings(st: &Shared) {
+    settings::save(&st.borrow().settings);
+}
+
+/// Returns false when no backup was started, so the caller can reset the hold button's hand-off.
+fn start_backup(app: &VaultpackWindow, st: &Shared) -> bool {
     let a = app.global::<App>();
-    let (want_browsers, want_wifi, want_programs) = (a.get_preset_browsers(), a.get_preset_wifi(), a.get_preset_programs());
+    let (want_browsers, mut want_wifi, want_programs) = (a.get_preset_browsers(), a.get_preset_wifi(), a.get_preset_programs());
     let password = a.get_password().to_string();
-    let (items, browsers, sys, env, elevated, out_dir, programs) = {
+    let (items, browsers, sys, env, elevated, last_dir, programs, bytes) = {
         let s = st.borrow();
         let items: Vec<PathBuf> = s.items.iter().map(|i| i.path.clone()).collect();
         let browsers: Vec<BrowserProfile> = if want_browsers { s.browsers.iter().zip(s.browser_sel.iter()).filter(|(_, &c)| c).map(|(b, _)| b.clone()).collect() } else { Vec::new() };
         let programs = if want_programs { Some(s.programs.clone()) } else { None };
-        (items, browsers, s.sys.clone(), s.env.clone(), s.elevated, a.get_out_dir().to_string(), programs)
+        // What the archive can grow to before compression: the scanned items and chosen profiles.
+        let bytes: u64 = s.items.iter().filter_map(|i| i.info.as_ref()).map(|i| i.size).sum::<u64>() + browsers.iter().map(|b| b.size).sum::<u64>();
+        (items, browsers, s.sys.clone(), s.env.clone(), s.elevated, s.settings.last_dir.clone(), programs, bytes)
     };
     if want_browsers && a.get_browsers_loading() {
         set_status(app, 1, &l(app, "Still looking for browser profiles\u{2026}", "ما زال البحث عن ملفات المتصفحات جاريًا\u{2026}"));
-        return;
+        return false;
     }
     if items.is_empty() && browsers.is_empty() && !want_wifi && !want_programs {
         set_status(app, 1, &l(app, "Add files, folders or a preset first", "أضف ملفات أو مجلدات أو إعدادًا مسبقًا أولًا"));
-        return;
+        return false;
     }
     if want_wifi && !elevated {
-        update_scan_status(app, &st.borrow());
-        return;
+        // Wi-Fi keys only export as administrator: offer the relaunch, or go on without them.
+        let (relaunch, without, cancel) = (l(app, "Relaunch as admin", "إعادة التشغيل كمسؤول"), l(app, "Back up without Wi-Fi", "النسخ بدون Wi-Fi"), l(app, "Cancel", "إلغاء"));
+        let answer = ask("Vaultpack", &l(app, "Saved Wi-Fi keys can only be exported as administrator.", "لا يمكن تصدير مفاتيح Wi-Fi المحفوظة إلا بصلاحيات المسؤول."), rfd::MessageButtons::YesNoCancelCustom(relaunch.clone(), without.clone(), cancel));
+        match answer {
+            rfd::MessageDialogResult::Custom(c) if c == relaunch => {
+                relaunch_admin(app, st);
+                return false;
+            }
+            rfd::MessageDialogResult::Custom(c) if c == without => want_wifi = false,
+            _ => return false,
+        }
+        if items.is_empty() && browsers.is_empty() && !want_programs {
+            set_status(app, 1, &l(app, "Nothing else is selected to back up", "لا يوجد شيء آخر محدد للنسخ"));
+            return false;
+        }
     }
     let mut dialog = rfd::FileDialog::new().add_filter("Vaultpack archive", &["vpk"]).set_file_name(format!("Vaultpack-{}.vpk", date_stamp(vp::format::now_secs())));
-    if !out_dir.trim().is_empty() && Path::new(out_dir.trim()).is_dir() {
-        dialog = dialog.set_directory(out_dir.trim());
+    if !last_dir.is_empty() && Path::new(&last_dir).is_dir() {
+        dialog = dialog.set_directory(&last_dir);
     }
-    let Some(mut dest) = dialog.save_file() else { return };
+    let Some(mut dest) = dialog.save_file() else { return false };
     if dest.extension().is_none() {
         dest.set_extension("vpk");
     }
-    let excludes = current_excludes(app);
+    if let Some(dir) = dest.parent() {
+        st.borrow_mut().settings.last_dir = dir.to_string_lossy().to_string();
+        save_settings(st);
+    }
+    // Compression usually makes the archive smaller than its sources, so a tight drive is a
+    // question, not a refusal.
+    let drive = drive_of(&dest.to_string_lossy());
+    if let Some(free) = dest.parent().and_then(vp::fsmeta::free_space) {
+        if bytes > free {
+            let d = drive.clone().unwrap_or_default();
+            let text = l(
+                app,
+                &format!("Only {} is free on {}, and the selection is {}. The archive may still fit after compression.\n\nContinue anyway?", fmt_size(free), d, fmt_size(bytes)),
+                &format!("المتاح \u{2066}{}\u{2069} فقط على \u{2066}{}\u{2069} وحجم التحديد \u{2066}{}\u{2069}. قد يتسع الأرشيف بعد الضغط.\n\nهل تريد المتابعة؟", fmt_size(free), d, fmt_size(bytes)),
+            );
+            if ask("Vaultpack", &text, rfd::MessageButtons::YesNo) != rfd::MessageDialogResult::Yes {
+                return false;
+            }
+        }
+    }
+    let same_drive = drive.is_some() && items.iter().any(|i| drive_of(&i.to_string_lossy()) == drive);
     let level = level_of(a.get_level());
     let (tx, rx) = channel();
     let ctl = Control::new();
@@ -534,43 +619,55 @@ fn start_backup(app: &VaultpackWindow, st: &Shared) {
         s.rx = Some(rx);
         s.ctl = Some(ctl.clone());
         s.job = Job::Backup;
-        s.started = Instant::now();
         s.last_t = Instant::now();
         s.last_done = 0;
         s.speed = 0.0;
     }
     start_job_ui(app, true, &dest.display().to_string());
     if browsers.iter().any(|b| b.running) {
-        app.global::<App>().set_job_status(l(app, "A selected browser is running, locked files may be skipped", "متصفح محدد قيد التشغيل، قد تُتخطى الملفات المقفلة").into());
+        a.set_job_status(l(app, "A selected browser is running, locked files may be skipped", "متصفح محدد قيد التشغيل، قد تُتخطى الملفات المقفلة").into());
+    } else if same_drive {
+        // A copy on the same disk is lost with that disk.
+        a.set_job_status(l(app, "Saving to the same drive as your files. Keep a copy elsewhere too.", "الحفظ على نفس قرص ملفاتك. احتفظ بنسخة في مكان آخر أيضًا.").into());
     }
     let pw = if password.is_empty() { None } else { Some(password) };
     std::thread::spawn(move || {
         let result = (|| {
-            let sources = gather_sources(items, browsers, want_wifi, programs, sys.as_ref(), &tx)?;
-            let opts = BackupOptions { sources, destination: dest, level, password: pw, excludes, use_vss: elevated, verify: true, env, system: sys };
-            vp::run_backup(&opts, &ctl, &tx)
+            let (sources, notes) = gather_sources(items, browsers, want_wifi, programs, sys.as_ref(), &env, &tx)?;
+            if sources.is_empty() {
+                // Only Wi-Fi was chosen and there was nothing to save: say why instead of writing an empty archive.
+                // The hint's English text travels as the error; finish() shows it in the UI language.
+                return Err(VaultError::System(notes.first().map_or("", |(_, h)| h.en).to_string()));
+            }
+            let opts = BackupOptions { sources, destination: dest, level, password: pw, excludes: Vec::new(), use_vss: elevated, verify: true, env, system: sys };
+            let mut sum = vp::run_backup(&opts, &ctl, &tx)?;
+            for (w, h) in notes {
+                sum.warnings.push(w);
+                sum.hint(h);
+            }
+            Ok(sum)
         })();
         let _ = match result {
             Ok(s) => tx.send(Event::Done(s)),
             Err(e) => tx.send(Event::Failed(e.to_string())),
         };
     });
+    true
 }
 
 fn start_restore(app: &VaultpackWindow, st: &Shared) {
     let a = app.global::<App>();
-    let (archive, selected, sys, env, elevated) = {
+    let (archive, selected, sys, env) = {
         let s = st.borrow();
         let Some(arc) = s.archive.clone() else { return };
         let Some(tree) = s.tree.as_ref() else { return };
-        (arc, tree.selected_set(), s.sys.clone(), s.env.clone(), s.elevated)
+        (arc, tree.selected_set(), s.sys.clone(), s.env.clone())
     };
     if selected.is_empty() {
         return;
     }
-    let _ = elevated;
     let archive_name = a.get_archive_name().to_string();
-    let opts = RestoreOptions { selected: Some(selected), policy: ConflictPolicy::from_index(a.get_policy()), remap: remap_of(app), env, system: sys, scratch: std::env::temp_dir().join(format!("vaultpack-wifi-{}", std::process::id())) };
+    let opts = RestoreOptions { selected: Some(selected), policy: ConflictPolicy::from_index(a.get_policy()), remap: remap_of(app), scratch: wifi_scratch(&env), env, system: sys };
     let (tx, rx) = channel();
     let ctl = Control::new();
     {
@@ -578,7 +675,6 @@ fn start_restore(app: &VaultpackWindow, st: &Shared) {
         s.rx = Some(rx);
         s.ctl = Some(ctl.clone());
         s.job = Job::Restore;
-        s.started = Instant::now();
         s.last_t = Instant::now();
         s.last_done = 0;
         s.speed = 0.0;
@@ -594,7 +690,7 @@ fn start_restore(app: &VaultpackWindow, st: &Shared) {
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn handle_drop(a: &VaultpackWindow, st: &Shared, paths: Vec<PathBuf>) {
-    let first_vpk = paths.iter().find(|p| p.extension().map_or(false, |e| e.eq_ignore_ascii_case("vpk"))).cloned();
+    let first_vpk = paths.iter().find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("vpk"))).cloned();
     if let Some(v) = first_vpk {
         load_archive(a, st, &v, None);
     } else if a.global::<App>().get_page() == 1 {
@@ -617,7 +713,6 @@ fn pump(app: &VaultpackWindow, st: &Shared) {
     }
     let mut scans = Vec::new();
     let mut bgs = Vec::new();
-    let rescan_due;
     {
         let s = st.borrow();
         while let Ok(x) = s.scan_rx.try_recv() {
@@ -626,19 +721,11 @@ fn pump(app: &VaultpackWindow, st: &Shared) {
         while let Ok(x) = s.bg_rx.try_recv() {
             bgs.push(x);
         }
-        rescan_due = s.rescan_at.map_or(false, |t| Instant::now() >= t);
-    }
-    if rescan_due {
-        rescan_all(app, st);
     }
     if !scans.is_empty() {
         let mut s = st.borrow_mut();
-        let gen = s.scan_gen;
         let mut changed = false;
-        for (g, p, info) in scans {
-            if g != gen {
-                continue;
-            }
+        for (p, info) in scans {
             if let Some(it) = s.items.iter_mut().find(|i| i.path == p) {
                 it.info = Some(info);
                 changed = true;
@@ -669,6 +756,34 @@ fn pump(app: &VaultpackWindow, st: &Shared) {
                 }
                 browser_rows(app, &s);
             }
+            Bg::UpdateChecked(manual, result) => {
+                let a = app.global::<App>();
+                match result {
+                    Ok(Some(rel)) => {
+                        s.update_found = UpdateFound::Available(rel.version.clone());
+                        a.set_update_version(rel.version.clone().into());
+                        a.set_update_state(3);
+                        if !manual {
+                            a.set_update_toast_kind(0);
+                            a.set_update_toast_text(l(app, &format!("Vaultpack {} is available", rel.version), &format!("الإصدار {} من Vaultpack متاح", rel.version)).into());
+                            a.set_update_toast(true);
+                        }
+                        s.update_rel = Some(rel);
+                    }
+                    Ok(None) => {
+                        s.update_found = UpdateFound::UpToDate;
+                        a.set_update_state(2);
+                    }
+                    Err(t) if manual => {
+                        s.update_found = UpdateFound::CheckFailed(t);
+                        a.set_update_state(6);
+                    }
+                    // A quiet check at start that could not reach the server says nothing.
+                    Err(_) => a.set_update_state(0),
+                }
+                update_status(app, &s);
+            }
+            Bg::Update(m) => on_update_msg(app, &mut s, m),
         }
     }
     let mut events = Vec::new();
@@ -695,14 +810,13 @@ fn pump(app: &VaultpackWindow, st: &Shared) {
                 if t == "Verifying" {
                     a.set_job_phase(2);
                 }
-                a.set_job_status(t.into());
+                a.set_job_status(status_text(app, &t).into());
             }
             Event::Scan { files, bytes } => {
                 a.set_job_phase(1);
-                st.borrow_mut().total_files = files;
-                a.set_job_status(l(app, &format!("{} files, {}", fmt_count(files), fmt_size(bytes)), &format!("{} ملف، {}", fmt_count(files), fmt_size(bytes))).into());
+                a.set_job_status(format!("{}{} {}", files_text(app, files), l(app, ",", "،"), fmt_size(bytes)).into());
             }
-            Event::Warning(w) => a.set_job_status(w.into()),
+            Event::Warning(w) => a.set_job_status(status_text(app, &w).into()),
             Event::File { name, index, total } => last_file = Some((name, index, total)),
             Event::Bytes { done, total, file_done, file_total } => {
                 if a.get_job_phase() == 0 {
@@ -761,43 +875,97 @@ fn finish(app: &VaultpackWindow, st: &Shared, result: Result<Summary, String>) {
                 (_, true) => l(app, "Restore finished with warnings", "اكتملت الاستعادة مع تحذيرات"),
             };
             let mut text = String::new();
+            // In Arabic each line starts with a right-to-left mark, so a line that opens with a
+            // Latin word (such as "Windows" or "Wi-Fi") still reads right to left.
+            let ar = app.global::<Theme>().get_rtl();
+            let rl = if ar { "\u{200F}" } else { "" };
+            let tr = |s: &str| if ar { vp::help::arabic(s) } else { s.to_string() };
             if let Some(o) = &sum.output {
-                text.push_str(&format!("Archive: {}\n", o.display()));
+                text.push_str(&format!("{}{} {}\n", rl, l(app, "Archive:", "الأرشيف:"), o.display()));
             }
-            text.push_str(&format!("Restored/archived: {}\n", sum.done));
-            text.push_str(&format!("Skipped: {}\nFailed: {}\n\n", sum.skipped.len(), sum.failed.len()));
+            text.push_str(&format!("{}{} {}\n", rl, l(app, "Done:", "تم:"), fmt_count(sum.done)));
+            text.push_str(&format!("{}{} {}\n{}{} {}\n\n", rl, l(app, "Skipped:", "تم تخطيه:"), sum.skipped.len(), rl, l(app, "Failed:", "فشل:"), sum.failed.len()));
+            // Tips only when something actually went wrong; a clean run shows none.
+            if issues && !sum.help.is_empty() {
+                text.push_str(&format!("{}{}\n", rl, l(app, "How to fix:", "طريقة الحل:")));
+                // A bullet before the mark would turn the line back to left-to-right, so Arabic
+                // lines go without one.
+                for h in &sum.help {
+                    text.push_str(&if ar { format!("{}{}\n", rl, h.ar) } else { format!("\u{2022} {}\n", h.en) });
+                }
+                text.push('\n');
+            }
+            let (skip, fail, warn) = if ar { ("تم تخطيه", "فشل", "تحذير") } else { ("SKIPPED ", "FAILED  ", "WARNING ") };
             for (p, r) in sum.skipped.iter().take(200) {
-                text.push_str(&format!("SKIPPED  {}  ({})\n", p, r));
+                text.push_str(&format!("{}{}  {}{}  ({})\n", rl, skip, p, if ar { "\u{200E}" } else { "" }, tr(r)));
             }
             for (p, r) in sum.failed.iter().take(200) {
-                text.push_str(&format!("FAILED   {}  ({})\n", p, r));
+                text.push_str(&format!("{}{}  {}{}  ({})\n", rl, fail, p, if ar { "\u{200E}" } else { "" }, tr(r)));
             }
             for w in &sum.warnings {
-                text.push_str(&format!("WARNING  {}\n", w));
+                text.push_str(&format!("{}{}  {}\n", rl, warn, tr(w)));
             }
             if !sum.manual_programs.is_empty() {
-                text.push_str(&format!("\nManual reinstall needed ({}):\n{}\n", sum.manual_programs.len(), presets::programs_text(&sum.manual_programs)));
+                text.push_str(&format!("\n{}{} ({}):\n{}\n", rl, l(app, "Install these yourself", "ثبّت هذه بنفسك"), sum.manual_programs.len(), presets::programs_text(&sum.manual_programs)));
             }
             let manual = !sum.manual_programs.is_empty();
             {
                 let mut s = st.borrow_mut();
                 s.last_log = sum.log();
                 s.manual = sum.manual_programs.clone();
+                if let (Job::Backup, Some(o)) = (job, &sum.output) {
+                    s.settings.remember(o);
+                }
             }
-            show_summary(app, &title, &text, manual);
+            save_settings(st);
+            recent_rows(app, st);
+            show_summary(app, &title, &text, manual, if issues { 1 } else { 0 });
         }
         Err(msg) => {
-            let cancelled = msg.contains("cancelled");
+            let cancelled = msg == VaultError::Cancelled.to_string();
             let title = match (cancelled, job) {
                 (true, Job::Backup) => l(app, "Backup cancelled", "أُلغي النسخ"),
                 (true, _) => l(app, "Restore cancelled", "أُلغيت الاستعادة"),
                 (false, Job::Backup) => l(app, "Backup failed", "فشل النسخ"),
                 (false, _) => l(app, "Restore failed", "فشلت الاستعادة"),
             };
-            show_summary(app, &title, &msg, false);
+            let raw = msg.trim_start_matches("System command failed: ").to_string();
+            let msg = match (cancelled, explain_failure(&raw)) {
+                // The error was itself a tip: show it alone, in the UI language.
+                (false, Some(h)) if raw == h.en => l(app, h.en, &format!("\u{200F}{}", h.ar)),
+                (false, Some(h)) => format!("{}\n\n{}", l(app, h.en, &format!("\u{200F}{}", h.ar)), l(app, &raw, &vp::help::arabic(&raw))),
+                _ => raw,
+            };
+            show_summary(app, &title, &msg, false, 2);
             st.borrow_mut().last_log = msg;
         }
     }
+}
+
+/// Plain-language cause and fix for an error that stopped a whole backup or restore. The raw
+/// message is still shown under it for support.
+fn explain_failure(msg: &str) -> Option<vp::help::Hint> {
+    use vp::help::Hint;
+    // A tip that was sent as the error itself (for example: only Wi-Fi was chosen and there was none).
+    if let Some(h) = vp::help::ALL.iter().find(|h| msg.contains(h.en)) {
+        return Some(*h);
+    }
+    let m = msg.to_lowercase();
+    Some(if m.contains("os error 112") || m.contains("os error 39") || m.contains("not enough space") {
+        Hint { en: "Drive is full. Free some space or pick another drive.", ar: "القرص ممتلئ. وفّر مساحة أو اختر قرصًا آخر." }
+    } else if m.contains("os error 5)") || m.contains("access is denied") || m.contains("permission denied") {
+        Hint { en: "No access to that folder. Pick another one, or relaunch as admin.", ar: "لا يمكن الوصول إلى هذا المجلد. اختر مجلدًا آخر أو أعد التشغيل كمسؤول." }
+    } else if m.contains("os error 3)") || m.contains("os error 2)") || m.contains("os error 21") {
+        Hint { en: "Drive or folder not found. Reconnect it and try again.", ar: "القرص أو المجلد غير موجود. أعد توصيله وحاول مجددًا." }
+    } else if m.contains("os error 32") || m.contains("os error 33") {
+        Hint { en: "A file is in use. Close other programs and try again.", ar: "ملف قيد الاستخدام. أغلق البرامج الأخرى وحاول مجددًا." }
+    } else if m.contains("wrong password") {
+        Hint { en: "Wrong password (case matters), or the archive is damaged.", ar: "كلمة المرور خاطئة (تراعي حالة الأحرف) أو الأرشيف تالف." }
+    } else if m.contains("not a valid vaultpack archive") || m.contains("integrity check failed") {
+        Hint { en: "Archive is damaged. Copy it again and retry.", ar: "الأرشيف تالف. انسخه مجددًا وحاول." }
+    } else {
+        return None;
+    })
 }
 
 /// Finds browser profiles off the UI thread: it walks every profile folder to size it.
@@ -832,6 +1000,50 @@ fn detect_programs_bg(app: &VaultpackWindow, st: &Shared) {
     });
 }
 
+/// The Restore page's list of recent archives. Archives that were moved or deleted drop out.
+fn recent_rows(app: &VaultpackWindow, st: &Shared) {
+    let mut s = st.borrow_mut();
+    let before = s.settings.recent.len();
+    s.settings.recent.retain(|p| Path::new(p).is_file());
+    if s.settings.recent.len() != before {
+        settings::save(&s.settings);
+    }
+    let rows: Vec<RecentRow> = s
+        .settings
+        .recent
+        .iter()
+        .map(|p| {
+            let path = Path::new(p);
+            let meta = std::fs::metadata(path).ok();
+            let when = meta.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(String::new(), |d| fmt_date(d.as_secs() as i64));
+            RecentRow {
+                name: path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default().into(),
+                folder: path.parent().map(|d| d.display().to_string()).unwrap_or_default().into(),
+                size: meta.map_or(String::new(), |m| fmt_size(m.len())).into(),
+                when: when.into(),
+            }
+        })
+        .collect();
+    app.global::<App>().set_recent_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+/// Starts Vaultpack again as administrator with the current selection, the open archive and
+/// the page, then closes this window. Passwords are never written to disk, so they are asked again.
+fn relaunch_admin(app: &VaultpackWindow, st: &Shared) {
+    let prof = profile_from_ui(app, &st.borrow());
+    if std::fs::write(settings::data_dir().join("session.json"), serde_json::to_vec(&prof).unwrap_or_default()).is_err() {
+        return;
+    }
+    let mut args = vec!["--resume".to_string(), "--page".to_string(), app.global::<App>().get_page().to_string()];
+    if let Some(p) = &st.borrow().archive_path {
+        args.push("--archive".into());
+        args.push(p.to_string_lossy().to_string());
+    }
+    if vp::relaunch_elevated(&args).is_ok() {
+        let _ = slint::quit_event_loop();
+    }
+}
+
 fn profile_from_ui(app: &VaultpackWindow, st: &State) -> Profile {
     let a = app.global::<App>();
     Profile { items: st.items.iter().map(|i| i.path.to_string_lossy().to_string()).collect(), excludes: String::new(), browsers: a.get_preset_browsers(), wifi: a.get_preset_wifi(), programs: a.get_preset_programs(), level: a.get_level() }
@@ -862,11 +1074,108 @@ fn apply_settings(app: &VaultpackWindow, s: &Settings) {
     let ar = s.language == 1;
     app.global::<Theme>().set_rtl(ar);
     tr_table::apply_tr(&app.global::<Tr>(), ar);
-    a.set_out_dir(s.out_dir.clone().into());
     a.set_default_level(s.level);
     a.set_theme_index(s.theme);
     a.set_language_index(s.language);
     a.set_default_policy(s.policy);
+    a.set_update_auto(s.auto_update);
+}
+
+/// The Settings line under "Vaultpack <version>", in the current language.
+fn update_status(app: &VaultpackWindow, st: &State) {
+    let a = app.global::<App>();
+    let text = match &st.update_found {
+        UpdateFound::NotChecked => l(app, "Vaultpack keeps itself up to date", "يبقى Vaultpack محدّثًا تلقائيًا"),
+        UpdateFound::UpToDate => l(app, "You have the latest version", "لديك أحدث إصدار"),
+        UpdateFound::Available(v) => l(app, &format!("Version {} is ready to install", v), &format!("الإصدار {} جاهز للتثبيت", v)),
+        UpdateFound::CheckFailed(t) => l(app, &t.en, &t.ar),
+    };
+    if a.get_update_state() != 1 {
+        a.set_update_status(text.into());
+    }
+}
+
+/// Looks for a new version off the UI thread. `manual` checks report every outcome; the one at
+/// start only speaks up when there is something to install.
+fn check_update(app: &VaultpackWindow, st: &Shared, manual: bool) {
+    let a = app.global::<App>();
+    if matches!(a.get_update_state(), 1 | 4) {
+        return;
+    }
+    if manual {
+        a.set_update_state(1);
+        a.set_update_status(l(app, "Checking\u{2026}", "جارٍ البحث\u{2026}").into());
+    }
+    let tx = st.borrow().bg_tx.clone();
+    std::thread::spawn(move || {
+        if !manual {
+            // Let the window settle first; the check is not urgent.
+            std::thread::sleep(Duration::from_secs(3));
+        }
+        let _ = tx.send(Bg::UpdateChecked(manual, update::check()));
+    });
+}
+
+fn start_update(app: &VaultpackWindow, st: &Shared) {
+    let a = app.global::<App>();
+    if a.get_busy() || a.get_update_state() == 4 {
+        return;
+    }
+    let Some(rel) = st.borrow().update_rel.clone() else { return };
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let tx = {
+        let mut s = st.borrow_mut();
+        s.update_cancel = Some(cancel.clone());
+        s.bg_tx.clone()
+    };
+    a.set_update_toast(false);
+    a.set_update_error("".into());
+    a.set_update_stage(0);
+    a.set_update_progress(0.0);
+    a.set_update_detail("".into());
+    a.set_update_state(4);
+    std::thread::spawn(move || {
+        let kind = update::kind();
+        update::run(&rel, &kind, &cancel, &|m| {
+            let _ = tx.send(Bg::Update(m));
+        });
+    });
+}
+
+fn on_update_msg(app: &VaultpackWindow, s: &mut State, msg: update::Msg) {
+    let a = app.global::<App>();
+    match msg {
+        update::Msg::Stage(stage) => {
+            a.set_update_stage(stage as i32);
+            if stage != update::Stage::Download {
+                a.set_update_progress(1.0);
+            }
+        }
+        update::Msg::Progress { done, total } => {
+            a.set_update_progress(if total == 0 { 0.0 } else { (done as f64 / total as f64) as f32 });
+            a.set_update_detail(format!("{} {} {}", fmt_size(done), l(app, "of", "من"), fmt_size(total)).into());
+        }
+        update::Msg::Ready(next) => {
+            a.set_update_stage(update::Stage::Restart as i32);
+            a.set_update_progress(1.0);
+            // Leave the full bar on screen for a moment, then hand over to the new version.
+            slint::Timer::single_shot(Duration::from_millis(900), move || {
+                if let Some(exe) = next {
+                    let _ = std::process::Command::new(exe).spawn();
+                }
+                let _ = slint::quit_event_loop();
+            });
+        }
+        update::Msg::Failed(t) => {
+            s.update_cancel = None;
+            a.set_update_error(l(app, &t.en, &t.ar).into());
+            a.set_update_state(5);
+        }
+        update::Msg::Cancelled => {
+            s.update_cancel = None;
+            a.set_update_state(3);
+        }
+    }
 }
 
 fn resize_dir(i: i32) -> slint::winit_030::winit::window::ResizeDirection {
@@ -887,7 +1196,7 @@ fn apply_backdrop(app: &VaultpackWindow) {
     let mode = app.global::<App>().get_theme_index();
     let sys_dark = app.global::<Theme>().get_system_dark();
     let dark = mode == 1 || (mode == 0 && sys_dark);
-    let rounded = hwnd_of(app).map_or(false, winapi::round_corners);
+    let rounded = hwnd_of(app).is_some_and(winapi::round_corners);
     app.global::<Theme>().set_dwm_round(rounded);
     let ok = rounded && app.window().with_winit_window(|win| window_vibrancy::apply_mica(win, Some(dark)).is_ok()).unwrap_or(false);
     app.global::<Theme>().set_glass(ok);
@@ -1000,7 +1309,6 @@ mod winapi {
     }
 }
 
-#[cfg(windows)]
 fn animations_enabled() -> bool {
     #[cfg(windows)]
     {
@@ -1012,6 +1320,7 @@ fn animations_enabled() -> bool {
     }
 }
 
+#[cfg(windows)]
 fn hwnd_of(app: &VaultpackWindow) -> Option<isize> {
     use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use slint::winit_030::WinitWindowAccessor;
@@ -1050,28 +1359,26 @@ fn main() -> Result<(), slint::PlatformError> {
         ctl: None,
         rx: None,
         job: Job::None,
-        scan_gen: 0,
         scan_tx,
         scan_rx,
-        rescan_at: None,
         bg_tx,
         bg_rx,
         programs: None,
         programs_loading: false,
         tree_model: tree_model.clone(),
         selected_node: None,
-        started: Instant::now(),
         last_t: Instant::now(),
         last_done: 0,
         speed: 0.0,
-        total_files: 0,
         settings: settings.clone(),
         sys: sys.clone(),
         env: env.clone(),
         elevated,
         last_log: String::new(),
         manual: Vec::new(),
-        password_used: None,
+        update_rel: None,
+        update_found: UpdateFound::NotChecked,
+        update_cancel: None,
     }));
     apply_settings(&app, &settings);
     app.global::<App>().set_elevated(elevated);
@@ -1159,11 +1466,14 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
     });
+    app.global::<App>().on_password_rules(|pw| password_rules(&pw));
     app.global::<App>().on_start_backup({
         let (w, st) = (w.clone(), st.clone());
         move || {
             if let Some(a) = w.upgrade() {
-                start_backup(&a, &st);
+                if !start_backup(&a, &st) {
+                    a.global::<App>().set_launch_armed(false);
+                }
             }
         }
     });
@@ -1173,8 +1483,9 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(a) = w.upgrade() {
                 if let Some(p) = rfd::FileDialog::new().add_filter("Vaultpack profile", &["vpkprofile"]).set_file_name("profile.vpkprofile").save_file() {
                     let prof = profile_from_ui(&a, &st.borrow());
-                    if let Ok(b) = serde_json::to_vec_pretty(&prof) {
-                        let _ = std::fs::write(p, b);
+                    let written = serde_json::to_vec_pretty(&prof).map_err(|e| e.to_string()).and_then(|b| std::fs::write(&p, b).map_err(|e| e.to_string()));
+                    if let Err(e) = written {
+                        report(&a, &l(&a, "Profile not saved", "لم يُحفظ الإعداد"), &e);
                     }
                 }
             }
@@ -1185,8 +1496,9 @@ fn main() -> Result<(), slint::PlatformError> {
         move || {
             if let Some(a) = w.upgrade() {
                 if let Some(p) = rfd::FileDialog::new().add_filter("Vaultpack profile", &["vpkprofile"]).pick_file() {
-                    if let Some(prof) = std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<Profile>(&b).ok()) {
-                        apply_profile(&a, &st, prof);
+                    match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice::<Profile>(&b).map_err(|_| l(&a, "This file is not a Vaultpack profile.", "هذا الملف ليس إعداد Vaultpack."))) {
+                        Ok(prof) => apply_profile(&a, &st, prof),
+                        Err(e) => report(&a, &l(&a, "Profile not loaded", "لم يُحمَّل الإعداد"), &e),
                     }
                 }
             }
@@ -1239,15 +1551,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let (w, st) = (w.clone(), st.clone());
         move || {
             if let Some(a) = w.upgrade() {
-                let prof = profile_from_ui(&a, &st.borrow());
-                let _ = std::fs::write(settings::data_dir().join("session.json"), serde_json::to_vec(&prof).unwrap_or_default());
-                let mut args = vec!["--resume".to_string()];
-                if let Some(p) = &st.borrow().archive_path {
-                    args = vec![p.to_string_lossy().to_string()];
-                }
-                if vp::relaunch_elevated(&args).is_ok() {
-                    let _ = slint::quit_event_loop();
-                }
+                relaunch_admin(&a, &st);
             }
         }
     });
@@ -1270,7 +1574,6 @@ fn main() -> Result<(), slint::PlatformError> {
                     s.archive = None;
                     s.tree = None;
                     s.archive_path = None;
-                    s.password_used = None;
                     s.selected_node = None;
                     s.tree_model.set_vec(Vec::new());
                 }
@@ -1303,7 +1606,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let (w, st) = (w.clone(), st.clone());
         move |q| {
             if let Some(a) = w.upgrade() {
-                let changed = st.borrow_mut().tree.as_mut().map_or(false, |t| t.set_query(q.as_str()));
+                let changed = st.borrow_mut().tree.as_mut().is_some_and(|t| t.set_query(q.as_str()));
                 if changed {
                     refresh_tree(&a, &st);
                 }
@@ -1393,35 +1696,24 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         }
     });
-    app.global::<App>().on_browse_output({
-        let (w, st) = (w.clone(), st.clone());
-        move || {
-            if let (Some(a), Some(p)) = (w.upgrade(), rfd::FileDialog::new().pick_folder()) {
-                a.global::<App>().set_out_dir(p.to_string_lossy().to_string().into());
-                let mut s = st.borrow_mut();
-                s.settings.out_dir = p.to_string_lossy().to_string();
-                settings::save(&s.settings);
-                drop(s);
-                update_scan_status(&a, &st.borrow());
-            }
-        }
-    });
     app.global::<App>().on_settings_changed({
         let (w, st) = (w.clone(), st.clone());
         move || {
             if let Some(a) = w.upgrade() {
                 let g = a.global::<App>();
-                let new = Settings { out_dir: g.get_out_dir().to_string(), level: g.get_default_level(), excludes: st.borrow().settings.excludes.clone(), theme: g.get_theme_index(), language: g.get_language_index(), policy: g.get_default_policy() };
+                let new = {
+                    let old = &st.borrow().settings;
+                    Settings { last_dir: old.last_dir.clone(), recent: old.recent.clone(), level: g.get_default_level(), theme: g.get_theme_index(), language: g.get_language_index(), policy: g.get_default_policy(), auto_update: g.get_update_auto() }
+                };
                 let lang_changed = st.borrow().settings.language != new.language;
                 tr_table::apply_tr(&a.global::<Tr>(), new.language == 1);
                 a.global::<Theme>().set_rtl(new.language == 1);
                 settings::save(&new);
                 st.borrow_mut().settings = new;
-                // The output folder feeds the free-space and drive lines.
-                update_scan_status(&a, &st.borrow());
                 if lang_changed {
                     // Strings built in Rust follow the language too.
                     let s = st.borrow();
+                    update_status(&a, &s);
                     refresh_items(&a, &s);
                     update_scan_status(&a, &s);
                     if !s.browsers.is_empty() {
@@ -1431,6 +1723,8 @@ fn main() -> Result<(), slint::PlatformError> {
                         programs_info(&a, list);
                     }
                     check_admin_needs(&a, &s);
+                    drop(s);
+                    recent_rows(&a, &st);
                 }
                 #[cfg(windows)]
                 apply_backdrop(&a);
@@ -1467,23 +1761,114 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
     app.global::<App>().on_export_log({
-        let st = st.clone();
+        let (w, st) = (w.clone(), st.clone());
         move || {
+            let Some(a) = w.upgrade() else { return };
             if let Some(p) = rfd::FileDialog::new().set_file_name("vaultpack-log.txt").save_file() {
-                let s = st.borrow();
-                let text = if s.last_log.is_empty() { "No operations have been run yet.\n".to_string() } else { s.last_log.clone() };
-                let _ = std::fs::write(p, text);
+                let text = {
+                    let s = st.borrow();
+                    if s.last_log.is_empty() { "No operations have been run yet.\n".to_string() } else { s.last_log.clone() }
+                };
+                if let Err(e) = std::fs::write(p, text) {
+                    report(&a, &l(&a, "Log not saved", "لم يُحفظ السجل"), &e.to_string());
+                }
             }
         }
     });
     app.global::<App>().on_export_programs({
+        let (w, st) = (w.clone(), st.clone());
+        move || {
+            let Some(a) = w.upgrade() else { return };
+            if let Some(p) = rfd::FileDialog::new().add_filter("CSV", &["csv"]).add_filter("Text", &["txt"]).set_file_name("programs-to-reinstall.csv").save_file() {
+                let csv = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv"));
+                let text = {
+                    let s = st.borrow();
+                    if csv { presets::programs_csv(&s.manual) } else { presets::programs_text(&s.manual) }
+                };
+                // The summary is showing; a failed export replaces it with the reason.
+                if let Err(e) = std::fs::write(p, text) {
+                    report(&a, &l(&a, "List not saved", "لم تُحفظ القائمة"), &e.to_string());
+                }
+            }
+        }
+    });
+    app.global::<App>().on_open_recent({
+        let (w, st) = (w.clone(), st.clone());
+        move |i| {
+            let Some(a) = w.upgrade() else { return };
+            let path = st.borrow().settings.recent.get(i as usize).cloned();
+            if let Some(p) = path {
+                load_archive(&a, &st, Path::new(&p), None);
+                // An archive that was moved since drops out of the list.
+                recent_rows(&a, &st);
+            }
+        }
+    });
+    app.global::<App>().on_forget_recent({
+        let (w, st) = (w.clone(), st.clone());
+        move |i| {
+            let Some(a) = w.upgrade() else { return };
+            {
+                let mut s = st.borrow_mut();
+                if (i as usize) < s.settings.recent.len() {
+                    s.settings.recent.remove(i as usize);
+                }
+            }
+            save_settings(&st);
+            recent_rows(&a, &st);
+        }
+    });
+
+    // Updates: the version shown, a note if this start follows an update, then a quiet check.
+    app.global::<App>().set_version(env!("CARGO_PKG_VERSION").into());
+    update_status(&app, &st.borrow());
+    if update::after_start().is_some() {
+        let a = app.global::<App>();
+        let v = env!("CARGO_PKG_VERSION");
+        a.set_update_toast_kind(1);
+        a.set_update_toast_text(l(&app, &format!("Updated to version {}", v), &format!("تم التحديث إلى الإصدار {}", v)).into());
+        a.set_update_toast(true);
+        let w = w.clone();
+        slint::Timer::single_shot(Duration::from_secs(6), move || {
+            if let Some(a) = w.upgrade() {
+                if a.global::<App>().get_update_toast_kind() == 1 {
+                    a.global::<App>().set_update_toast(false);
+                }
+            }
+        });
+    }
+    if settings.auto_update {
+        check_update(&app, &st, false);
+    }
+    app.global::<App>().on_check_update({
+        let (w, st) = (w.clone(), st.clone());
+        move || {
+            if let Some(a) = w.upgrade() {
+                check_update(&a, &st, true);
+            }
+        }
+    });
+    app.global::<App>().on_start_update({
+        let (w, st) = (w.clone(), st.clone());
+        move || {
+            if let Some(a) = w.upgrade() {
+                start_update(&a, &st);
+            }
+        }
+    });
+    app.global::<App>().on_cancel_update({
         let st = st.clone();
         move || {
-            if let Some(p) = rfd::FileDialog::new().add_filter("CSV", &["csv"]).add_filter("Text", &["txt"]).set_file_name("programs-to-reinstall.csv").save_file() {
-                let s = st.borrow();
-                let csv = p.extension().map_or(false, |e| e.eq_ignore_ascii_case("csv"));
-                let text = if csv { presets::programs_csv(&s.manual) } else { presets::programs_text(&s.manual) };
-                let _ = std::fs::write(p, text);
+            if let Some(c) = &st.borrow().update_cancel {
+                c.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+    });
+    app.global::<App>().on_dismiss_update({
+        let w = w.clone();
+        move || {
+            if let Some(a) = w.upgrade() {
+                a.global::<App>().set_update_state(3);
             }
         }
     });
@@ -1512,7 +1897,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                     winit::event::WindowEvent::DroppedFile(p) => {
                         a.global::<App>().set_dragging(false);
-                        let is_vpk = p.extension().map_or(false, |e| e.eq_ignore_ascii_case("vpk"));
+                        let is_vpk = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("vpk"));
                         if is_vpk || (a.global::<App>().get_page() == 1 && !p.is_dir()) {
                             load_archive(&a, &st, p, None);
                         } else {
@@ -1527,27 +1912,35 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    recent_rows(&app, &st);
+    // `vaultpack <archive>` opens an archive. After a relaunch as administrator:
+    // `--resume [--page N] [--archive <path>]` brings back the selection, archive and page.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(first) = args.first() {
-        if first == "--resume" {
-            if let Some(p) = std::fs::read(settings::data_dir().join("session.json")).ok().and_then(|b| serde_json::from_slice::<Profile>(&b).ok()) {
-                apply_profile(&app, &st, p);
-            }
-        } else if Path::new(first).exists() {
-            load_archive(&app, &st, Path::new(first), None);
+    if args.first().map(String::as_str) == Some("--resume") {
+        if let Some(p) = std::fs::read(settings::data_dir().join("session.json")).ok().and_then(|b| serde_json::from_slice::<Profile>(&b).ok()) {
+            apply_profile(&app, &st, p);
         }
+        let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1));
+        if let Some(arc) = value("--archive") {
+            load_archive(&app, &st, Path::new(arc), None);
+        }
+        if let Some(page) = value("--page").and_then(|p| p.parse::<i32>().ok()) {
+            app.global::<App>().set_page(page.clamp(0, 2));
+        }
+    } else if let Some(first) = args.first().filter(|f| Path::new(f.as_str()).exists()) {
+        load_archive(&app, &st, Path::new(first), None);
     }
 
     // Open centred instead of at the cascading spot Windows picks, which moves on every launch.
     #[cfg(windows)]
     {
-        if let Some((x, y)) = winapi::centred_origin(1080.0, 720.0) {
+        if let Some((x, y)) = winapi::centred_origin(1280.0, 820.0) {
             app.window().set_position(slint::PhysicalPosition::new(x, y));
         }
     }
     app.show()?;
     // Follow Windows' own light/dark setting when Theme = System.
-    let sys_dark = app.window().with_winit_window(|win| win.theme().map_or(true, |t| t == winit::window::Theme::Dark)).unwrap_or(true);
+    let sys_dark = app.window().with_winit_window(|win| win.theme().is_none_or(|t| t == winit::window::Theme::Dark)).unwrap_or(true);
     app.global::<Theme>().set_system_dark(sys_dark);
     #[cfg(windows)]
     {

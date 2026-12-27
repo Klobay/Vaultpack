@@ -28,7 +28,7 @@ pub fn attrs_of(m: &Metadata) -> u32 {
         if a & 0x4 != 0 {
             out |= ATTR_SYSTEM;
         }
-        return out;
+        out
     }
     #[cfg(not(windows))]
     {
