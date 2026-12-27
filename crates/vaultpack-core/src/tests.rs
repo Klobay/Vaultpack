@@ -500,3 +500,43 @@ fn clean_runs_have_no_tips() {
     assert!(s.help.is_empty(), "{:?}", s.help);
     assert!(s.warnings.is_empty() && s.skipped.is_empty() && s.failed.is_empty());
 }
+
+/// A `System` that only implements `run`, and whose tools are all missing.
+struct OnlyRun;
+
+impl System for OnlyRun {
+    fn run(&self, _: &str, _: &[&str]) -> Result<String> {
+        Err(std::io::Error::new(std::io::ErrorKind::NotFound, "program not found").into())
+    }
+    fn is_elevated(&self) -> bool {
+        true
+    }
+    fn process_running(&self, _: &str) -> bool {
+        false
+    }
+    fn kill_process(&self, _: &str) -> bool {
+        false
+    }
+}
+
+/// The default `run_code` keeps a tool that cannot start as `NotFound`, as its doc says, so a
+/// missing winget sends programs to manual install instead of counting as failed installs.
+#[test]
+fn default_run_code_keeps_missing_tool() {
+    match OnlyRun.run_code("winget", &[]) {
+        Err(VaultError::Io(e)) => assert_eq!(e.kind(), std::io::ErrorKind::NotFound),
+        other => panic!("expected NotFound, got {:?}", other.map(|(c, _)| c)),
+    }
+}
+
+/// A profiles.ini that exists but cannot be read is left alone, not replaced by one that lists
+/// only the restored profiles.
+#[test]
+fn unreadable_profiles_ini_is_not_overwritten() {
+    let d = tempfile::tempdir().unwrap();
+    // Not valid UTF-8: reading fails, but the file could still be written over.
+    let original = b"[Profile0]\nName=Work \xff\nPath=Profiles/old.work\n".to_vec();
+    fs::write(d.path().join("profiles.ini"), &original).unwrap();
+    assert!(presets::register_gecko_profiles(d.path(), &["abc.default-release".into()]).is_err());
+    assert_eq!(fs::read(d.path().join("profiles.ini")).unwrap(), original);
+}
