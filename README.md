@@ -6,7 +6,7 @@
 
 **Pack your files, browser profiles, Wi-Fi networks and program list into one archive.<br>Restore them to the right places after you reinstall Windows.**
 
-[![Download](https://img.shields.io/github/v/release/Klobay/Vaultpack?label=download&color=d9b24c)](https://github.com/Klobay/Vaultpack/releases/latest)
+[![Download](https://img.shields.io/github/v/release/Klobay/Vaultpack?label=download&color=ffc21a)](https://github.com/Klobay/Vaultpack/releases/latest)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-1f1f22)
 ![Rust](https://img.shields.io/badge/built%20with-Rust-1f1f22)
 ![License: MIT](https://img.shields.io/badge/license-MIT-1f1f22)
@@ -50,7 +50,8 @@ Reinstalling Windows means hunting down your documents, re-adding Wi-Fi password
 ### Backup
 - Drag and drop, or add files and folders with the native pickers
 - Live total size, file count and a storage bar showing each item's share
-- Checks before you start: free space at the destination, whether it is on the same drive as your files, and how locked files will be read
+- No output folder to set up: you pick where to save when you start, and the dialog opens in the folder you used last
+- Checks before writing: warns when the chosen drive looks too small, and notes when the archive goes on the same drive as your files
 - Locked files are read through Volume Shadow Copy when running as administrator
 - Reusable profiles: save a selection and load it next time
 - Written to a temporary file and renamed only after verification passes, so a failed backup never leaves a broken archive
@@ -66,6 +67,7 @@ Reinstalling Windows means hunting down your documents, re-adding Wi-Fi password
 > Chromium saved passwords and cookies only decrypt on the original Windows account. Wi-Fi keys are stored as plain text inside the archive, so set a password when you include them.
 
 ### Restore
+- Recent archives: the ones you made or opened lately, one click to reopen
 - Archive tree with tri-state checkboxes, sizes, search, select all, deselect all and invert
 - Paths such as `%USERPROFILE%` and `%APPDATA%` resolve for the current user automatically
 - Restore to the original paths or to another folder
@@ -79,6 +81,18 @@ Reinstalling Windows means hunting down your documents, re-adding Wi-Fi password
 - English and Arabic, with a fully mirrored right-to-left layout
 - Progress screen with speed, time left, file count, pause and cancel; all work runs off the UI thread
 - Updates itself: checks GitHub releases at start (can be turned off in Settings), downloads and verifies the new version, then restarts into it
+
+## What's new in 1.4.0
+
+- A brighter, more vivid yellow across the app, the logo and the icon
+- New Backup layout: once you add something, the drop area shrinks to a slim strip and your selection gets the middle of the window with full paths. Browser profiles, Wi-Fi and installed programs are now three tiles
+- "Save to" is gone. The save dialog remembers your last folder, and free space is checked on the drive you actually pick
+- Recent archives on the Restore page
+- Wide windows keep the content centred instead of stretching it
+- Wi-Fi without administrator rights now asks whether to relaunch as administrator or back up without Wi-Fi, instead of doing nothing
+- Relaunching as administrator keeps your selection, the open archive and the page you were on
+- Profiles, the log and the program list now say so when they cannot be saved or loaded
+- More of the Arabic interface is translated, including progress steps, with correct Arabic plurals for item and file counts
 
 ## Download
 

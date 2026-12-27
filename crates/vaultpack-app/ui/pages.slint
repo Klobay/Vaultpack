@@ -1,7 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, Icons, Ease } from "theme.slint";
 import { Icon, PButton, HoldButton, IconButton, Card, Hairline, Dot, Check3, Bar, Field, Toggle, Seg, Select } from "widgets.slint";
-import { App, Tr, ItemRow, TreeRow, BrowserRow, LegendRow, StatusLine } from "state.slint";
+import { App, Tr, ItemRow, TreeRow, BrowserRow, LegendRow, StatusLine, RecentRow } from "state.slint";
 
 // Field label: 13 / 700, sub color, flush with the start edge.
 component Label inherits Text {
@@ -108,72 +108,140 @@ component DropZone inherits Rectangle {
     }
 }
 
-component PresetRow inherits Rectangle {
+// Slim drop target shown once something is selected, so the list gets the room.
+component DropStrip inherits Rectangle {
+    in property <bool> active;
+    height: 72px;
+    vertical-stretch: 0;
+    border-radius: 20px;
+    background: active ? Theme.accent-soft : transparent;
+    DashedFrame { tone: root.active || ta.has-hover ? Theme.accent : Theme.border-strong; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { App.add-files(); } }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        if Theme.rtl: VerticalLayout { alignment: center; horizontal-stretch: 0; PButton { text: Tr.add-folder; icon: Icons.folder; primary: false; height: 36px; pad: 12px; clicked => { App.add-folder(); } } }
+        if Theme.rtl: VerticalLayout { alignment: center; horizontal-stretch: 0; PButton { text: Tr.add-files; icon: Icons.file; primary: false; height: 36px; pad: 12px; clicked => { App.add-files(); } } }
+        if !Theme.rtl: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 12px;
+                background: Theme.raised-fill;
+                border-width: 1px;
+                border-color: Theme.raised-rim;
+                Icon { source: Icons.upload; size: 20px; tint: Theme.accent; x: 10px; y: 10px; }
+            }
+        }
+        Text { horizontal-stretch: 1; text: Tr.drop-more; color: Theme.text; font-size: 15px; font-weight: 800; vertical-alignment: center; horizontal-alignment: Theme.start; overflow: elide; }
+        if Theme.rtl: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 12px;
+                background: Theme.raised-fill;
+                border-width: 1px;
+                border-color: Theme.raised-rim;
+                Icon { source: Icons.upload; size: 20px; tint: Theme.accent; x: 10px; y: 10px; }
+            }
+        }
+        if !Theme.rtl: VerticalLayout { alignment: center; horizontal-stretch: 0; PButton { text: Tr.add-files; icon: Icons.file; primary: false; height: 36px; pad: 12px; clicked => { App.add-files(); } } }
+        if !Theme.rtl: VerticalLayout { alignment: center; horizontal-stretch: 0; PButton { text: Tr.add-folder; icon: Icons.folder; primary: false; height: 36px; pad: 12px; clicked => { App.add-folder(); } } }
+    }
+}
+
+// One optional extra (browsers, Wi-Fi, programs). The whole tile toggles; the accent marks it on.
+component PresetTile inherits Rectangle {
     in property <image> icon;
     in property <string> title;
     in property <string> sub;
     in-out property <bool> on;
     callback toggled(bool);
-    height: 56px;
-    HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        spacing: 12px;
-        if Theme.rtl: VerticalLayout { alignment: center; Toggle { label: root.title; checked <=> root.on; toggled(v) => { root.toggled(v); } } }
-        if !Theme.rtl: VerticalLayout { alignment: center; Icon { source: root.icon; size: 20px; tint: root.on ? Theme.accent : Theme.muted; animate tint { duration: Theme.d-fast; } } }
-        VerticalLayout {
-            alignment: center;
-            Text { text: root.title; color: Theme.text; font-size: 14px; font-weight: 800; overflow: elide; horizontal-alignment: Theme.start; }
-            Text { text: root.sub; color: Theme.muted; font-size: 13px; overflow: elide; horizontal-alignment: Theme.start; }
+    height: 124px;
+    min-width: 0px;
+    border-radius: 12px;
+    background: Theme.card-fill;
+    border-width: 1px;
+    border-color: root.on ? Theme.accent.with-alpha(0.6) : ta.has-hover ? Theme.border-strong : Theme.card-rim;
+    animate border-color { duration: Theme.d-fast; }
+    accessible-role: switch;
+    accessible-label: root.title;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.on = !root.on; root.toggled(root.on); } }
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            height: 32px;
+            if Theme.rtl: VerticalLayout { alignment: center; Toggle { label: root.title; checked <=> root.on; toggled(v) => { root.toggled(v); } } }
+            if Theme.rtl: Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+                width: 32px;
+                border-radius: 10px;
+                background: root.on ? Theme.accent-soft : Theme.raised;
+                animate background { duration: Theme.d-fast; }
+                Icon { source: root.icon; size: 18px; tint: root.on ? Theme.accent : Theme.muted; x: 7px; y: 7px; animate tint { duration: Theme.d-fast; } }
+            }
+            if !Theme.rtl: Rectangle { horizontal-stretch: 1; }
+            if !Theme.rtl: VerticalLayout { alignment: center; Toggle { label: root.title; checked <=> root.on; toggled(v) => { root.toggled(v); } } }
         }
-        if Theme.rtl: VerticalLayout { alignment: center; Icon { source: root.icon; size: 20px; tint: root.on ? Theme.accent : Theme.muted; animate tint { duration: Theme.d-fast; } } }
-        if !Theme.rtl: VerticalLayout { alignment: center; Toggle { label: root.title; checked <=> root.on; toggled(v) => { root.toggled(v); } } }
+        VerticalLayout {
+            spacing: 2px;
+            Text { text: root.title; color: Theme.text; font-size: 14px; font-weight: 800; overflow: elide; horizontal-alignment: Theme.start; }
+            Text { height: 34px; text: root.sub; color: Theme.muted; font-size: 13px; wrap: word-wrap; vertical-alignment: top; horizontal-alignment: Theme.start; }
+        }
     }
 }
 
-component ItemsPanel inherits Card {
+// The selection, with full paths, in the middle column. Profiles save and load what is here.
+component SelectedList inherits Card {
     VerticalLayout {
         HorizontalLayout {
-            padding: 16px;
-            padding-bottom: 8px;
+            height: 56px;
+            padding-left: 16px;
+            padding-right: 12px;
             spacing: 8px;
+            if Theme.rtl: VerticalLayout { alignment: center; horizontal-stretch: 0; PButton { text: Tr.save-profile; primary: false; height: 32px; pad: 12px; clicked => { App.save-profile(); } } }
+            if Theme.rtl: VerticalLayout { alignment: center; horizontal-stretch: 0; PButton { text: Tr.load-profile; primary: false; height: 32px; pad: 12px; clicked => { App.load-profile(); } } }
+            if Theme.rtl: Rectangle { horizontal-stretch: 1; }
             if Theme.rtl: Text { text: App.items-count; color: Theme.muted; font-size: 14px; vertical-alignment: center; horizontal-stretch: 0; }
-            Text { text: Tr.selected-items; color: Theme.text; font-size: 16px; font-weight: 800; vertical-alignment: center; horizontal-alignment: Theme.start; overflow: elide; }
+            Text { text: Tr.selected-items; color: Theme.text; font-size: 16px; font-weight: 800; vertical-alignment: center; horizontal-stretch: 0; }
             if !Theme.rtl: Text { text: App.items-count; color: Theme.muted; font-size: 14px; vertical-alignment: center; horizontal-stretch: 0; }
-        }
-        Rectangle {
-            vertical-stretch: 1;
-            if App.items.length == 0: Text { x: 16px; width: parent.width - 32px; text: Tr.no-items; color: Theme.muted; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
-            ListView {
-                for it[i] in App.items: Rectangle {
-                    height: 56px;
-                    background: ra.has-hover ? Theme.card-hover : transparent;
-                    animate background { duration: Theme.d-fast; }
-                    ra := TouchArea { }
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 8px;
-                        spacing: 12px;
-                        if Theme.rtl: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: Tr.remove + " " + it.name; width: 32px; height: 32px; clicked => { App.remove-item(i); } } }
-                        if Theme.rtl: Text { text: it.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: left; width: 64px; }
-                        VerticalLayout {
-                            alignment: center;
-                            spacing: 2px;
-                            Text { text: it.name; color: Theme.text; font-size: 14px; font-weight: 800; overflow: elide; horizontal-alignment: Theme.start; }
-                            Text { text: it.path; color: Theme.muted; font-size: 13px; font-family: "Consolas"; overflow: elide; horizontal-alignment: Theme.start; }
-                        }
-                        if !Theme.rtl: Text { text: it.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; width: 64px; }
-                        if !Theme.rtl: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: Tr.remove + " " + it.name; width: 32px; height: 32px; clicked => { App.remove-item(i); } } }
-                    }
-                }
-            }
+            if !Theme.rtl: Rectangle { horizontal-stretch: 1; }
+            if !Theme.rtl: VerticalLayout { alignment: center; horizontal-stretch: 0; PButton { text: Tr.load-profile; primary: false; height: 32px; pad: 12px; clicked => { App.load-profile(); } } }
+            if !Theme.rtl: VerticalLayout { alignment: center; horizontal-stretch: 0; PButton { text: Tr.save-profile; primary: false; height: 32px; pad: 12px; clicked => { App.save-profile(); } } }
         }
         Hairline { }
-        HorizontalLayout {
-            padding: 12px;
-            spacing: 8px;
-            PButton { text: Tr.load-profile; primary: false; horizontal-stretch: 1; clicked => { App.load-profile(); } }
-            PButton { text: Tr.save-profile; primary: false; horizontal-stretch: 1; clicked => { App.save-profile(); } }
+        ListView {
+            vertical-stretch: 1;
+            for it[i] in App.items: Rectangle {
+                height: 56px;
+                background: ra.has-hover ? Theme.card-hover : transparent;
+                animate background { duration: Theme.d-fast; }
+                ra := TouchArea { }
+                HorizontalLayout {
+                    padding-left: Theme.rtl ? 8px : 16px;
+                    padding-right: Theme.rtl ? 16px : 8px;
+                    spacing: 12px;
+                    if Theme.rtl: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: Tr.remove + " " + it.name; width: 32px; height: 32px; clicked => { App.remove-item(i); } } }
+                    if Theme.rtl: Text { text: it.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: left; width: 80px; }
+                    if !Theme.rtl: VerticalLayout { alignment: center; Icon { source: it.folder ? Icons.folder : Icons.file; size: 18px; tint: Theme.sub; } }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text { text: it.name; color: Theme.text; font-size: 14px; font-weight: 800; overflow: elide; horizontal-alignment: Theme.start; }
+                        Text { text: it.path; color: Theme.muted; font-size: 13px; font-family: "Consolas"; overflow: elide; horizontal-alignment: Theme.start; }
+                    }
+                    if Theme.rtl: VerticalLayout { alignment: center; Icon { source: it.folder ? Icons.folder : Icons.file; size: 18px; tint: Theme.sub; } }
+                    if !Theme.rtl: Text { text: it.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; width: 80px; }
+                    if !Theme.rtl: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: Tr.remove + " " + it.name; width: 32px; height: 32px; clicked => { App.remove-item(i); } } }
+                }
+            }
         }
     }
 }
@@ -250,6 +318,8 @@ component PasswordRules inherits VerticalLayout {
 }
 
 component SummaryPanel inherits Card {
+    // Height that fits everything without scrolling: padding, options, gap and the button.
+    out property <length> want-height: inner.preferred-height + 40px + 14px + start.height;
     VerticalLayout {
         padding: 20px;
         spacing: 14px;
@@ -295,10 +365,6 @@ component SummaryPanel inherits Card {
                         if !Theme.rtl: Text { text: g.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; horizontal-stretch: 0; }
                         if Theme.rtl: VerticalLayout { alignment: center; Dot { background: Theme.seg(g.tone); } }
                     }
-                }
-                LabeledBlock {
-                    label: Tr.save-to;
-                    Field { text <=> App.out-dir; mono: true; lead: Icons.folder; lead-clickable: true; lead-label: Tr.choose-folder; lead-clicked => { App.browse-output(); } edited(t) => { App.settings-changed(); } }
                 }
                 LabeledBlock {
                     label: Tr.password;
@@ -379,32 +445,40 @@ component BrowserList inherits VerticalLayout {
 export component BackupPage inherits Rectangle {
     property <length> m: 24px;
     property <length> gap: 24px;
-    property <length> lw: 288px;
     property <length> rw: 340px;
+    // On wide screens the content stops growing and stays centred.
+    property <length> cw: min(root.width - 2 * m, 1480px);
+    property <length> x0: (root.width - cw) / 2;
+    property <length> mw: cw - rw - gap;
     property <length> ch: root.height - m;
-    // Presets card height: three 56px rows + 2 hairlines, plus the optional Wi-Fi warning
-    // and browser list. This is the only layout-height animation in the app.
+    // Extras card under the tiles: the Wi-Fi clear-text warning and the browser list. Its
+    // height is the only layout-height animation in the app.
     property <bool> wifi-warn: App.preset-wifi && App.password == "";
     property <int> brows: App.browsers-loading ? 1 : Math.min(3, Math.max(1, App.browser-rows.length));
     property <length> list-h: brows * 28px;
-    property <length> browsers-h: 1px + 24px + 18px + 4px + list-h + (App.browser-running && !App.browsers-loading ? 40px : 0px);
-    property <length> presets-h: 170px + (wifi-warn ? 37px : 0px) + (App.preset-browsers ? browsers-h : 0px);
-    ItemsPanel { x: Theme.rtl ? root.width - m - lw : m; y: 0px; width: lw; height: ch; }
-    SummaryPanel { x: Theme.rtl ? m : root.width - m - rw; y: 0px; width: rw; height: ch; }
-    Rectangle {
-        x: Theme.rtl ? m + rw + gap : m + lw + gap;
+    property <length> browsers-h: 24px + 18px + 4px + list-h + (App.browser-running && !App.browsers-loading ? 40px : 0px);
+    property <length> extras-h: (wifi-warn ? 36px : 0px) + (wifi-warn && App.preset-browsers ? 1px : 0px) + (App.preset-browsers ? browsers-h : 0px);
+    property <length> tiles-h: 124px;
+    sp := SummaryPanel {
+        x: Theme.rtl ? x0 : x0 + cw - rw;
         y: 0px;
-        width: root.width - 2 * m - lw - rw - 2 * gap;
+        width: rw;
+        // The card ends under Start backup instead of leaving a gap above it.
+        height: min(root.ch, self.want-height);
+    }
+    Rectangle {
+        x: Theme.rtl ? x0 + rw + gap : x0;
+        y: 0px;
+        width: mw;
         height: ch;
         VerticalLayout {
-            spacing: 20px;
-            DropZone {
+            spacing: 16px;
+            if App.items.length == 0: DropZone {
                 vertical-stretch: 1;
                 icon: Icons.upload;
                 title: Tr.drop-title;
                 active: App.dragging;
-                // Space left after the presets card and the 20px gap.
-                compact: root.ch - root.presets-h - 20px < 260px;
+                compact: root.ch - root.tiles-h - root.extras-h - 32px < 300px;
                 clicked => { App.add-files(); }
                 HorizontalLayout {
                     alignment: center;
@@ -413,33 +487,50 @@ export component BackupPage inherits Rectangle {
                     PButton { text: Tr.add-files; icon: Icons.file; primary: false; height: 40px; clicked => { App.add-files(); } }
                     PButton { text: Tr.add-folder; icon: Icons.folder; primary: false; height: 40px; clicked => { App.add-folder(); } }
                 }
+                HorizontalLayout {
+                    alignment: center;
+                    Text {
+                        text: Tr.or-load-profile;
+                        color: lp.has-hover ? Theme.text : Theme.accent;
+                        font-size: 14px;
+                        font-weight: 800;
+                        animate color { duration: Theme.d-fast; }
+                        lp := TouchArea { mouse-cursor: pointer; clicked => { App.load-profile(); } }
+                    }
+                }
             }
-            Card {
-                height: root.presets-h;
+            if App.items.length > 0: DropStrip { active: App.dragging; }
+            if App.items.length > 0: SelectedList { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: 12px;
+                height: root.tiles-h;
                 vertical-stretch: 0;
-                clip: true;
+                if Theme.rtl: PresetTile { horizontal-stretch: 1; icon: Icons.apps; title: Tr.programs; sub: App.programs-info != "" ? App.programs-info : Tr.programs-sub; on <=> App.preset-programs; toggled(v) => { App.preset-changed(2, v); } }
+                if !Theme.rtl: PresetTile { horizontal-stretch: 1; icon: Icons.globe; title: Tr.browsers; sub: App.browsers-info != "" ? App.browsers-info : Tr.browsers-sub; on <=> App.preset-browsers; toggled(v) => { App.preset-changed(0, v); } }
+                PresetTile { horizontal-stretch: 1; icon: Icons.wifi; title: Tr.wifi; sub: Tr.wifi-sub; on <=> App.preset-wifi; toggled(v) => { App.preset-changed(1, v); } }
+                if !Theme.rtl: PresetTile { horizontal-stretch: 1; icon: Icons.apps; title: Tr.programs; sub: App.programs-info != "" ? App.programs-info : Tr.programs-sub; on <=> App.preset-programs; toggled(v) => { App.preset-changed(2, v); } }
+                if Theme.rtl: PresetTile { horizontal-stretch: 1; icon: Icons.globe; title: Tr.browsers; sub: App.browsers-info != "" ? App.browsers-info : Tr.browsers-sub; on <=> App.preset-browsers; toggled(v) => { App.preset-changed(0, v); } }
+            }
+            Rectangle {
+                vertical-stretch: 0;
+                height: root.extras-h > 0 ? root.extras-h : 0px;
                 animate height { duration: Theme.d-med; easing: Ease.bounce; }
-                VerticalLayout {
-                    alignment: start;
-                    PresetRow { icon: Icons.globe; title: Tr.browsers; sub: App.browsers-info != "" ? App.browsers-info : Tr.browsers-sub; on <=> App.preset-browsers; toggled(v) => { App.preset-changed(0, v); } }
-                    Hairline { }
-                    PresetRow { icon: Icons.wifi; title: Tr.wifi; sub: Tr.wifi-sub; on <=> App.preset-wifi; toggled(v) => { App.preset-changed(1, v); } }
-                    Hairline { }
-                    PresetRow { icon: Icons.apps; title: Tr.programs; sub: App.programs-info != "" ? App.programs-info : Tr.programs-sub; on <=> App.preset-programs; toggled(v) => { App.preset-changed(2, v); } }
-                    if root.wifi-warn: VerticalLayout {
-                        Hairline { }
-                        HorizontalLayout {
+                Card {
+                    visible: root.extras-h > 0;
+                    clip: true;
+                    VerticalLayout {
+                        alignment: start;
+                        if root.wifi-warn: HorizontalLayout {
                             height: 36px;
                             padding-left: 16px;
                             padding-right: 16px;
                             spacing: 8px;
-                            VerticalLayout { alignment: center; Icon { source: Icons.warning; size: 16px; tint: Theme.red; } }
+                            if !Theme.rtl: VerticalLayout { alignment: center; Icon { source: Icons.warning; size: 16px; tint: Theme.red; } }
                             Text { text: Tr.wifi-warn; color: Theme.red; font-size: 13px; overflow: elide; vertical-alignment: center; horizontal-alignment: Theme.start; }
+                            if Theme.rtl: VerticalLayout { alignment: center; Icon { source: Icons.warning; size: 16px; tint: Theme.red; } }
                         }
-                    }
-                    if App.preset-browsers: VerticalLayout {
-                        Hairline { }
-                        BrowserList { list-h: root.list-h; }
+                        if root.wifi-warn && App.preset-browsers: Hairline { }
+                        if App.preset-browsers: BrowserList { list-h: root.list-h; }
                     }
                 }
             }
@@ -493,13 +584,65 @@ export component RestorePage inherits Rectangle {
     property <length> gap: 24px;
     property <length> lw: 340px;
     property <length> ch: root.height - m;
+    // Nothing open: a bounded drop target, with the recent archives under it when there are any.
+    property <bool> has-recent: App.recent-rows.length > 0;
+    property <length> ew: min(root.width - 2 * m, 920px);
+    property <length> drop-h: has-recent ? 220px : min(ch, 440px);
+    property <length> recent-h: min(ch - drop-h - 16px, 57px + Math.min(6, App.recent-rows.length) * 56px);
     if !App.archive-open && !App.needs-password: DropZone {
-        x: m; y: 0px; width: root.width - 2 * m; height: ch;
+        x: (root.width - root.ew) / 2;
+        y: root.has-recent ? 0px : Math.max(0px, (root.ch - root.drop-h) / 2 - 24px);
+        width: root.ew;
+        height: root.drop-h;
         icon: Icons.download;
         title: Tr.open-archive;
         sub: Tr.open-sub;
         active: App.dragging;
         clicked => { App.open-archive(); }
+    }
+    if !App.archive-open && !App.needs-password && root.has-recent: Card {
+        x: (root.width - root.ew) / 2;
+        y: root.drop-h + 16px;
+        width: root.ew;
+        height: root.recent-h;
+        clip: true;
+        VerticalLayout {
+            HorizontalLayout {
+                height: 56px;
+                padding-left: 16px;
+                padding-right: 16px;
+                Text { text: Tr.recent; color: Theme.text; font-size: 16px; font-weight: 800; vertical-alignment: center; horizontal-alignment: Theme.start; }
+            }
+            Hairline { }
+            ListView {
+                vertical-stretch: 1;
+                for r[i] in App.recent-rows: Rectangle {
+                    height: 56px;
+                    background: rt.has-hover ? Theme.card-hover : transparent;
+                    animate background { duration: Theme.d-fast; }
+                    rt := TouchArea { mouse-cursor: pointer; clicked => { App.open-recent(i); } }
+                    HorizontalLayout {
+                        padding-left: Theme.rtl ? 8px : 16px;
+                        padding-right: Theme.rtl ? 16px : 8px;
+                        spacing: 12px;
+                        if Theme.rtl: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: Tr.forget + " " + r.name; width: 32px; height: 32px; clicked => { App.forget-recent(i); } } }
+                        if Theme.rtl: Text { text: r.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: left; width: 80px; }
+                        if Theme.rtl: Text { text: r.when; color: Theme.muted; font-size: 13px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: left; width: 92px; }
+                        if !Theme.rtl: VerticalLayout { alignment: center; Icon { source: Icons.file; size: 18px; tint: Theme.accent; } }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            Text { text: r.name; color: Theme.text; font-size: 14px; font-weight: 800; overflow: elide; horizontal-alignment: Theme.start; }
+                            Text { text: r.folder; color: Theme.muted; font-size: 13px; font-family: "Consolas"; overflow: elide; horizontal-alignment: Theme.start; }
+                        }
+                        if Theme.rtl: VerticalLayout { alignment: center; Icon { source: Icons.file; size: 18px; tint: Theme.accent; } }
+                        if !Theme.rtl: Text { text: r.when; color: Theme.muted; font-size: 13px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; width: 92px; }
+                        if !Theme.rtl: Text { text: r.size; color: Theme.sub; font-size: 14px; font-family: "Consolas"; vertical-alignment: center; horizontal-alignment: right; width: 80px; }
+                        if !Theme.rtl: VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: Tr.forget + " " + r.name; width: 32px; height: 32px; clicked => { App.forget-recent(i); } } }
+                    }
+                }
+            }
+        }
     }
     if App.needs-password: Card {
         x: (root.width - self.width) / 2; y: 48px; width: min(520px, root.width - 48px); height: 200px;
@@ -688,8 +831,7 @@ export component SettingsPage inherits Rectangle {
                 SRow { label: Tr.activity-log; sub: Tr.activity-log-sub; PButton { text: Tr.export-log; icon: Icons.file; primary: false; clicked => { App.export-log(); } } }
                 Hairline { }
                 SRow {
-                    label: "Vaultpack";
-                    sub: Tr.version-word + " " + App.version;
+                    label: Tr.access;
                     HorizontalLayout {
                         spacing: 8px;
                         VerticalLayout { alignment: center; Dot { background: App.elevated ? Theme.green : Theme.muted; } }

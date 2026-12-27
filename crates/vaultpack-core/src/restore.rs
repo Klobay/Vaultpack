@@ -88,13 +88,13 @@ fn fail(summary: &mut Summary, shown: String, err: &VaultError) {
 }
 
 fn is_group(e: &Entry, prefix: &str) -> bool {
-    e.group.as_deref().map_or(false, |g| g.starts_with(prefix))
+    e.group.as_deref().is_some_and(|g| g.starts_with(prefix))
 }
 
 pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: &Sender) -> Result<Summary> {
     let mut summary = Summary::default();
     let mut f = File::open(&archive.path)?;
-    let chosen: Vec<usize> = archive.manifest.entries.iter().enumerate().filter(|(i, _)| opts.selected.as_ref().map_or(true, |s| s.contains(i))).map(|(i, _)| i).collect();
+    let chosen: Vec<usize> = archive.manifest.entries.iter().enumerate().filter(|(i, _)| opts.selected.as_ref().is_none_or(|s| s.contains(i))).map(|(i, _)| i).collect();
     let total: u64 = chosen.iter().map(|&i| archive.manifest.entries[i].size).sum();
     let files = chosen.iter().filter(|&&i| archive.manifest.entries[i].kind == EntryKind::File).count() as u64;
     let _ = tx.send(Event::Scan { files, bytes: total });
@@ -160,7 +160,7 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
             match presets::gecko_image(browser) {
                 // Only a restore to the original places can be registered with the browser.
                 Some(image) if opts.remap.root.is_none() => {
-                    if let Some(dir) = target.ancestors().find(|a| a.file_name().map_or(false, |n| n.to_string_lossy() == profile) && a.parent().and_then(|p| p.file_name()).map_or(false, |n| n.to_string_lossy().eq_ignore_ascii_case("Profiles"))) {
+                    if let Some(dir) = target.ancestors().find(|a| a.file_name().is_some_and(|n| n.to_string_lossy() == profile) && a.parent().and_then(|p| p.file_name()).is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("Profiles"))) {
                         if let Some(base) = dir.parent().and_then(|p| p.parent()) {
                             gecko.entry(base.to_path_buf()).or_insert((image, BTreeSet::new())).1.insert(profile.to_string());
                         }
@@ -336,7 +336,7 @@ pub fn run_restore(archive: &Archive, opts: &RestoreOptions, ctl: &Control, tx: 
 }
 
 fn make_link(sys: &dyn System, e: &Entry, at: &Path) -> Result<()> {
-    let target = e.link_target.clone().ok_or_else(|| VaultError::InvalidArchive)?;
+    let target = e.link_target.clone().ok_or(VaultError::InvalidArchive)?;
     #[cfg(windows)]
     {
         if e.kind == EntryKind::Junction {

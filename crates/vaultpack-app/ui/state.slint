@@ -5,6 +5,8 @@ export struct LegendRow { name: string, size: string, tone: int }
 export struct StatusLine { text: string, kind: int }
 export struct TreeRow { depth: int, label: string, size: string, state: int, has-children: bool, expanded: bool, icon: int }
 export struct BrowserRow { label: string, size: string, checked: bool, running: bool }
+// An archive made or opened lately, on the Restore page.
+export struct RecentRow { name: string, folder: string, size: string, when: string }
 
 // UI strings. English defaults live here; src/tr_table.rs swaps in Arabic.
 export global Tr {
@@ -12,9 +14,13 @@ export global Tr {
     in property <string> restore: "Restore";
     in property <string> settings: "Settings";
     in property <string> drop-title: "Drop files or folders here";
-    in property <string> drop-sub: "or click to browse";
     in property <string> add-files: "Add files";
     in property <string> add-folder: "Add folder";
+    in property <string> drop-more: "Drop more files or folders";
+    in property <string> or-load-profile: "or load a saved profile";
+    in property <string> recent: "Recent archives";
+    in property <string> forget: "Remove from list";
+    in property <string> access: "Access";
     in property <string> selected-items: "Selected items";
     in property <string> no-items: "Nothing selected yet";
     in property <string> password: "Password";
@@ -25,7 +31,6 @@ export global Tr {
     in property <string> recommended: "Default";
     in property <string> maximum: "Maximum";
     in property <string> start-backup: "Start backup";
-    in property <string> ready: "Ready";
     in property <string> browsers: "Browser profiles";
     in property <string> browsers-sub: "Bookmarks, preferences, extensions, history";
     in property <string> browsers-note: "Saved passwords and cookies only decrypt on the original Windows account.";
@@ -61,19 +66,11 @@ export global Tr {
     in property <string> resolved: "Target";
     in property <string> do-restore: "Restore";
     in property <string> restore-note: "Every restored file is checked against its hash";
-    in property <string> output-folder: "Output folder";
-    in property <string> output-folder-sub: "Where new archives are saved";
-    in property <string> default-compression: "Compression";
-    in property <string> default-compression-sub: "Applies to every new backup";
-    in property <string> conflict-default: "If a file exists";
-    in property <string> conflict-default-sub: "Default when restoring";
     in property <string> theme: "Theme";
-    in property <string> theme-sub: "System follows Windows";
     in property <string> system: "System";
     in property <string> dark: "Dark";
     in property <string> light: "Light";
     in property <string> language: "Language";
-    in property <string> language-sub: "Arabic switches the layout to right to left";
     in property <string> export-log: "Export log";
     in property <string> pause: "Pause";
     in property <string> resume: "Resume";
@@ -84,17 +81,12 @@ export global Tr {
     in property <string> backup-note: "Written to a temporary file, renamed once verification passes";
     in property <string> close: "Close";
     in property <string> export-programs: "Export programs";
-    in property <string> items-word: "items";
-    in property <string> files-word: "files";
-    in property <string> save-to: "Save to";
     in property <string> restore-folder: "Restore to folder";
     in property <string> restore-folder-ph: "Choose a folder";
-    in property <string> defaults: "Defaults";
     in property <string> appearance: "Appearance";
     in property <string> about: "About";
     in property <string> activity-log: "Activity log";
     in property <string> activity-log-sub: "Details of the last backup or restore";
-    in property <string> version-word: "Version";
     in property <string> running-admin: "Running as administrator";
     in property <string> standard-user: "Standard user";
     in property <string> show-password: "Show password";
@@ -183,7 +175,6 @@ export global App {
     in-out property <bool> restore-need-admin: false;
     in-out property <string> restore-admin-text;
 
-    in-out property <string> out-dir;
     in-out property <int> default-level: 1;
     in-out property <int> theme-index: 0;
     in-out property <int> language-index: 0;
@@ -269,7 +260,9 @@ export global App {
     callback remap-changed();
     callback start-restore();
     callback browse-root();
-    callback browse-output();
+    in-out property <[RecentRow]> recent-rows;
+    callback open-recent(int);
+    callback forget-recent(int);
     callback settings-changed();
     callback pause-toggle();
     callback cancel-job();

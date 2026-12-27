@@ -174,7 +174,7 @@ pub fn register_gecko_profiles(base: &Path, folders: &[String]) -> Result<()> {
     }
     for f in folders {
         let r = rel(f);
-        let listed = secs.iter().any(|(n, kv)| n.starts_with("Profile") && ini_get(kv, "Path").map_or(false, |p| same(p, &r)));
+        let listed = secs.iter().any(|(n, kv)| n.starts_with("Profile") && ini_get(kv, "Path").is_some_and(|p| same(p, &r)));
         if !listed {
             let mut i = 0;
             while secs.iter().any(|(n, _)| *n == format!("Profile{}", i)) {
@@ -188,7 +188,7 @@ pub fn register_gecko_profiles(base: &Path, folders: &[String]) -> Result<()> {
     let dr = rel(default);
     for (n, kv) in secs.iter_mut() {
         if n.starts_with("Profile") {
-            let is_default = ini_get(kv, "Path").map_or(false, |p| same(p, &dr));
+            let is_default = ini_get(kv, "Path").is_some_and(|p| same(p, &dr));
             kv.retain(|(k, _)| !k.eq_ignore_ascii_case("Default"));
             if is_default {
                 kv.push(("Default".into(), "1".into()));
@@ -243,7 +243,7 @@ pub fn export_wifi(sys: &dyn System, scratch: &Path) -> Result<Vec<WifiProfile>>
     let mut out = Vec::new();
     for e in fs::read_dir(scratch)?.filter_map(|e| e.ok()) {
         let p = e.path();
-        if p.extension().map_or(false, |x| x.eq_ignore_ascii_case("xml")) {
+        if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xml")) {
             let data = fs::read(&p)?;
             let text = crate::sys::decode_output(&data);
             let name = xml_tag(&text, "name").unwrap_or_else(|| p.file_stem().unwrap_or_default().to_string_lossy().to_string());

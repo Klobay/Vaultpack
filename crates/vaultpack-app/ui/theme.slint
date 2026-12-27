@@ -1,6 +1,6 @@
 import { Palette } from "std-widgets.slint";
 
-// Design tokens for the 2026 redesign: neutral graphite surfaces, one brass accent.
+// Design tokens for the 2026 redesign: neutral graphite surfaces, one vivid yellow accent.
 export global Theme {
     in-out property <bool> glass: false;
     in-out property <bool> rtl: false;
@@ -26,9 +26,9 @@ export global Theme {
     out property <color> text: dark ? #ededed : #171717;
     out property <color> sub: dark ? #a1a1a6 : #525252;
     out property <color> muted: dark ? #85858b : #6b6b6b;
-    out property <color> accent: dark ? #d9b24c : #c99a2a;
-    out property <color> accent-soft: dark ? #d9b24c26 : #c99a2a26;
-    out property <color> on-accent: #1a1405;
+    out property <color> accent: dark ? #ffc21a : #e09a00;
+    out property <color> accent-soft: dark ? #ffc21a29 : #ffb80029;
+    out property <color> on-accent: #1a1200;
     out property <color> primary: dark ? #ededed : #171717;
     out property <color> primary-hover: dark ? #ffffff : #2e2e2e;
     out property <color> on-primary: dark ? #141415 : #ffffff;
@@ -50,7 +50,7 @@ export global Theme {
     out property <brush> raised-rim: dark ? @linear-gradient(180deg, #ffffff24 0%, #ffffff0d 100%) : @linear-gradient(180deg, #17171712 0%, #17171724 100%);
     out property <brush> primary-fill: dark ? @linear-gradient(180deg, #fafafa 0%, #e2e2e4 100%) : @linear-gradient(180deg, #2c2c2e 0%, #141415 100%);
     out property <brush> primary-hover-fill: dark ? @linear-gradient(180deg, #ffffff 0%, #ececee 100%) : @linear-gradient(180deg, #3a3a3d 0%, #222224 100%);
-    out property <brush> accent-fill: dark ? @linear-gradient(180deg, #e4c063 0%, #d2a940 100%) : @linear-gradient(180deg, #d6a93a 0%, #c2931f 100%);
+    out property <brush> accent-fill: dark ? @linear-gradient(180deg, #ffd54d 0%, #ffb800 100%) : @linear-gradient(180deg, #ffcb2e 0%, #f5a800 100%);
 
     out property <TextHorizontalAlignment> start: rtl ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
 

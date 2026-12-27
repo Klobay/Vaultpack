@@ -20,16 +20,15 @@ pub trait System: Send + Sync {
 
 pub struct RealSystem;
 
+/// A command that opens no console window on Windows (CREATE_NO_WINDOW).
+#[allow(unused_mut)]
 fn command(program: &str) -> Command {
-    let c = Command::new(program);
+    let mut c = Command::new(program);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let mut c = c;
         c.creation_flags(0x0800_0000);
-        return c;
     }
-    #[cfg(not(windows))]
     c
 }
 

@@ -228,7 +228,7 @@ pub fn open(path: &Path, password: Option<&str>) -> Result<Archive> {
     }
     let off = u64::from_le_bytes(buf[0..8].try_into().unwrap());
     let mlen = u64::from_le_bytes(buf[8..16].try_into().unwrap());
-    if off < HEADER_LEN || off.checked_add(mlen).map_or(true, |e| e > len - FOOTER_LEN) || mlen > (1 << 31) {
+    if off < HEADER_LEN || off.checked_add(mlen).is_none_or(|e| e > len - FOOTER_LEN) || mlen > (1 << 31) {
         return Err(VaultError::InvalidArchive);
     }
     f.seek(SeekFrom::Start(off))?;

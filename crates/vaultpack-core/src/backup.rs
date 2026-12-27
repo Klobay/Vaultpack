@@ -286,7 +286,7 @@ pub fn run_backup(opts: &BackupOptions, ctl: &Control, tx: &Sender) -> Result<Su
 }
 
 fn write_archive(opts: &BackupOptions, set: &GlobSet, scan: &ScanResult, ctl: &Control, tx: &Sender, tmp: &Path, summary: &mut Summary) -> Result<()> {
-    let encrypted = opts.password.as_deref().map_or(false, |p| !p.is_empty());
+    let encrypted = opts.password.as_deref().is_some_and(|p| !p.is_empty());
     let salt = random_salt()?;
     let key = if encrypted { Some(Key::derive(opts.password.as_deref().unwrap_or(""), &salt)?) } else { None };
     let mut out = Out { w: BufWriter::with_capacity(1 << 20, File::create(tmp)?), pos: 0, seq: 0 };
@@ -348,7 +348,7 @@ fn write_archive(opts: &BackupOptions, set: &GlobSet, scan: &ScanResult, ctl: &C
                     };
                     if meta.file_type().is_symlink() {
                         let target = fs::read_link(p).map(|t| t.to_string_lossy().to_string()).ok();
-                        entry.kind = if fsmeta::is_dir_link(&meta) && target.as_deref().map_or(false, |t| drive_of(crate::paths::strip_verbatim(t)).is_some()) { EntryKind::Junction } else { EntryKind::Symlink };
+                        entry.kind = if fsmeta::is_dir_link(&meta) && target.as_deref().is_some_and(|t| drive_of(crate::paths::strip_verbatim(t)).is_some()) { EntryKind::Junction } else { EntryKind::Symlink };
                         entry.link_target = target;
                         manifest.entries.push(entry);
                         summary.done += 1;
@@ -376,7 +376,7 @@ fn write_archive(opts: &BackupOptions, set: &GlobSet, scan: &ScanResult, ctl: &C
                         }
                         Err(e) => {
                             if is_locked(&e) {
-                                summary.hint(if group.as_deref().map_or(false, |g| g.starts_with("browsers/")) { help::BROWSER_LOCKED } else { help::FILES_LOCKED });
+                                summary.hint(if group.as_deref().is_some_and(|g| g.starts_with("browsers/")) { help::BROWSER_LOCKED } else { help::FILES_LOCKED });
                             }
                             summary.skipped.push((abs.clone(), if is_locked(&e) { "locked or access denied".into() } else { e.to_string() }));
                             None
@@ -385,7 +385,7 @@ fn write_archive(opts: &BackupOptions, set: &GlobSet, scan: &ScanResult, ctl: &C
                     let Some(f) = file.as_mut() else {
                         if opts.use_vss {
                             summary.skipped.push((abs.clone(), "locked even with shadow copy".into()));
-                            summary.hint(if group.as_deref().map_or(false, |g| g.starts_with("browsers/")) { help::BROWSER_LOCKED } else { help::FILES_LOCKED_VSS });
+                            summary.hint(if group.as_deref().is_some_and(|g| g.starts_with("browsers/")) { help::BROWSER_LOCKED } else { help::FILES_LOCKED_VSS });
                         }
                         continue;
                     };
