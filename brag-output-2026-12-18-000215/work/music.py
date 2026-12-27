@@ -91,7 +91,7 @@ for b, ch in enumerate(prog):
 pl = fft_filter(pl, hi=2600)
 music += 0.09 * pl
 
-# --- drums (from the reveal at 2.5 s to the outro at 18.5 s)
+# --- drums (from the reveal at 2.5 s until END, 16.5 s)
 def kick():
     L = int(0.35 * SR); t = tt(L)
     f = 45 + 85 * np.exp(-t / 0.035); ph = 2 * np.pi * np.cumsum(f) / SR

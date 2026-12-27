@@ -134,7 +134,7 @@ To build the portable executable and the installer into `dist\`:
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Without NSIS the script still builds the portable executable and skips the installer.
+The script stops if NSIS is missing, because installed copies can only update from a release that includes `Vaultpack-Setup.exe`. To build only the portable executable, add `-PortableOnly`.
 
 <details>
 <summary><b>Troubleshooting</b></summary>

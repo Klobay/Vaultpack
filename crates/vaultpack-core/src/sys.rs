@@ -10,6 +10,8 @@ pub trait System: Send + Sync {
     fn run_code(&self, program: &str, args: &[&str]) -> Result<(i32, String)> {
         match self.run(program, args) {
             Ok(out) => Ok((0, out)),
+            // Could not start: keep the I/O error so a missing tool stays `NotFound`.
+            Err(VaultError::Io(e)) => Err(VaultError::Io(e)),
             Err(e) => Ok((1, e.to_string())),
         }
     }

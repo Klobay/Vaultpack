@@ -279,7 +279,10 @@ fn run_inner(release: &Release, kind: &Kind, cancel: &AtomicBool, send: &dyn Fn(
             Ok(Some(exe.clone()))
         }
         Kind::Installed(dir) => {
-            launch_installer(&dest, dir)?;
+            // Refused or failed to start: do not leave the downloaded setup behind.
+            launch_installer(&dest, dir).inspect_err(|_| {
+                let _ = fs::remove_file(&dest);
+            })?;
             Ok(None)
         }
     }

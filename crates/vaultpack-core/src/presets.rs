@@ -166,7 +166,13 @@ fn ini_set(kv: &mut Vec<(String, String)>, key: &str, value: &str) {
 pub fn register_gecko_profiles(base: &Path, folders: &[String]) -> Result<()> {
     let Some(first) = folders.first() else { return Ok(()) };
     let ini = base.join("profiles.ini");
-    let mut secs = fs::read_to_string(&ini).map(|t| ini_parse(&t)).unwrap_or_default();
+    // No file yet is fine; one that exists but cannot be read must not be written over, or the
+    // profiles it lists would be lost.
+    let mut secs = match fs::read_to_string(&ini) {
+        Ok(t) => ini_parse(&t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e.into()),
+    };
     let same = |a: &str, b: &str| a.replace('\\', "/").eq_ignore_ascii_case(&b.replace('\\', "/"));
     let rel = |f: &str| format!("Profiles/{}", f);
     if !secs.iter().any(|(n, _)| n == "General") {
@@ -240,6 +246,13 @@ pub fn export_wifi(sys: &dyn System, scratch: &Path) -> Result<Vec<WifiProfile>>
         let _ = fs::remove_dir_all(scratch);
         return Err(VaultError::System(format!("Windows could not list Wi-Fi networks: {}", tool_text(&out))));
     }
+    // The exported files hold the keys in clear text: remove them whether or not reading worked.
+    let read = read_wifi_exports(scratch);
+    let _ = fs::remove_dir_all(scratch);
+    read
+}
+
+fn read_wifi_exports(scratch: &Path) -> Result<Vec<WifiProfile>> {
     let mut out = Vec::new();
     for e in fs::read_dir(scratch)?.filter_map(|e| e.ok()) {
         let p = e.path();
@@ -250,7 +263,6 @@ pub fn export_wifi(sys: &dyn System, scratch: &Path) -> Result<Vec<WifiProfile>>
             out.push(WifiProfile { name, xml: data });
         }
     }
-    let _ = fs::remove_dir_all(scratch);
     Ok(out)
 }
 

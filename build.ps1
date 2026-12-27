@@ -1,3 +1,7 @@
+# Builds dist\Vaultpack-Portable.exe and dist\Vaultpack-Setup.exe with their checksums.
+# -PortableOnly skips the installer; without it a missing NSIS stops the build, because installed
+# copies can only update from a release that has Vaultpack-Setup.exe.
+param([switch]$PortableOnly)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -25,13 +29,15 @@ if (-not $nsis) {
     }
     $nsis = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 }
-if ($nsis) {
+if ($PortableOnly) {
+    Write-Host "Skipping the installer (-PortableOnly). Installed copies cannot update from this build."
+} elseif ($nsis) {
     Write-Host "Using $nsis"
     & $nsis "/DVERSION=$version" installer\vaultpack.nsi
     if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
     if (-not (Test-Path dist\Vaultpack-Setup.exe)) { throw "Vaultpack-Setup.exe was not created" }
 } else {
-    Write-Warning "NSIS not found, so the installer was not built. Install it with:  winget install NSIS.NSIS  (then reopen PowerShell and run this again)"
+    throw "NSIS not found, so the installer was not built. Install it with:  winget install NSIS.NSIS  (then reopen PowerShell and run this again), or run .\build.ps1 -PortableOnly"
 }
 
 # Checksums the in-app updater verifies every download against. Upload this file with the exes.
