@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 
-// Design tokens: neutral graphite surfaces, one vivid yellow accent, and frosted glass when
-// Windows provides a blurred backdrop.
+// Design tokens: neutral graphite surfaces, one vivid yellow accent, and a light frosted look
+// when Windows provides its Mica backdrop.
 export global Theme {
     in-out property <bool> glass: false;
     in-out property <bool> rtl: false;
@@ -17,14 +17,14 @@ export global Theme {
     // Opaque base for full-area views that sit over the pages (progress, summary). The window
     // background is translucent when the backdrop is on, which made those views read as glass.
     out property <color> solid-bg: dark ? #0f0f11 : #f7f7f8;
-    // With the Windows backdrop on (`glass`), the window and its surfaces are see-through so the
-    // blurred desktop shows faintly behind them. Without it everything stays opaque.
-    out property <color> window-bg: glass ? (dark ? #0f0f1199 : #f7f7f8a6) : (dark ? #0f0f11 : #f7f7f8);
+    // With the Windows backdrop on (`glass`), a strong neutral tint keeps the wallpaper's colour
+    // down to a hint, and the surfaces are only slightly see-through. Without it all is opaque.
+    out property <color> window-bg: glass ? (dark ? #0f0f11e6 : #f7f7f8e6) : (dark ? #0f0f11 : #f7f7f8);
     // Popups (dropdown lists) stay opaque even on glass, so the text under them never shows.
     out property <color> card: dark ? #1d1d21 : #ffffff;
-    out property <color> raised: glass ? (dark ? #ffffff14 : #7878801f) : (dark ? #2a2a2f : #ececee);
+    out property <color> raised: glass ? (dark ? #ffffff12 : #7878801a) : (dark ? #2a2a2f : #ececee);
     out property <color> card-hover: glass ? (dark ? #ffffff1a : #ffffffcc) : (dark ? #2c2c31 : #e4e4e7);
-    out property <color> field-bg: glass ? (dark ? #00000040 : #ffffff8c) : (dark ? #121214 : #fafafa);
+    out property <color> field-bg: glass ? (dark ? #00000033 : #ffffffb3) : (dark ? #121214 : #fafafa);
     out property <color> border: dark ? #ffffff14 : #1717171a;
     out property <color> border-strong: dark ? #ffffff30 : #17171733;
     out property <color> text: dark ? #f4f4f5 : #171717;
@@ -48,7 +48,7 @@ export global Theme {
     // Gloss: a faint top-lit fill and a brighter top rim on surfaces and controls. In dark mode
     // the cards sit a clear step above the window, so panels read as layers rather than outlines.
     out property <brush> card-fill: glass
-        ? (dark ? @linear-gradient(180deg, #2a2a30a8 0%, #1e1e23a0 100%) : @linear-gradient(180deg, #ffffffc4 0%, #ffffffa8 100%))
+        ? (dark ? @linear-gradient(180deg, #232328e0 0%, #1b1b1fd9 100%) : @linear-gradient(180deg, #ffffffe6 0%, #ffffffd4 100%))
         : (dark ? @linear-gradient(180deg, #1f1f23 0%, #19191c 100%) : @linear-gradient(180deg, #ffffff 0%, #fbfbfc 100%));
     out property <brush> card-rim: glass
         ? (dark ? @linear-gradient(180deg, #ffffff2e 0%, #ffffff0d 100%) : @linear-gradient(180deg, #ffffffff 0%, #17171714 100%))
