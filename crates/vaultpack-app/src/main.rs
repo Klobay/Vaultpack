@@ -1189,7 +1189,9 @@ fn resize_dir(i: i32) -> slint::winit_030::winit::window::ResizeDirection {
     }
 }
 
-/// Re-applies the Mica/Acrylic backdrop so it matches the theme that is actually showing.
+/// Re-applies the blurred backdrop so it matches the theme that is actually showing. Acrylic
+/// (Windows 11 22H2 and later) blurs whatever is behind the window; older Windows 11 builds keep
+/// Mica, which only tints with the wallpaper.
 #[cfg(windows)]
 fn apply_backdrop(app: &VaultpackWindow) {
     use slint::winit_030::WinitWindowAccessor;
@@ -1198,7 +1200,13 @@ fn apply_backdrop(app: &VaultpackWindow) {
     let dark = mode == 1 || (mode == 0 && sys_dark);
     let rounded = hwnd_of(app).is_some_and(winapi::round_corners);
     app.global::<Theme>().set_dwm_round(rounded);
+    // apply_mica also sets the dark title-bar attribute, which acrylic needs too.
     let ok = rounded && app.window().with_winit_window(|win| window_vibrancy::apply_mica(win, Some(dark)).is_ok()).unwrap_or(false);
+    if ok {
+        if let Some(h) = hwnd_of(app) {
+            winapi::acrylic(h);
+        }
+    }
     app.global::<Theme>().set_glass(ok);
 }
 
@@ -1301,6 +1309,13 @@ mod winapi {
         let mut on: i32 = 1;
         let ok = unsafe { SystemParametersInfoW(0x1042, 0, &mut on as *mut i32 as *mut c_void, 0) };
         ok == 0 || on != 0
+    }
+
+    /// Switches the system backdrop to acrylic (DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_TRANSIENTWINDOW).
+    /// Fails, leaving Mica in place, on builds before 22H2.
+    pub fn acrylic(hwnd: isize) -> bool {
+        let kind: u32 = 3;
+        unsafe { DwmSetWindowAttribute(hwnd, 38, &kind as *const u32 as *const c_void, 4) == 0 }
     }
 
     pub fn round_corners(hwnd: isize) -> bool {
